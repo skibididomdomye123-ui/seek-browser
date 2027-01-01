@@ -61,4 +61,4 @@ Settings → About → Check for updates asks GitHub, and only when you press it
 ## Licence
 
 MIT, see [LICENSE](LICENSE). WebView2's loader and library are Microsoft's, under their own licence, which comes with each release. The design, the behaviour and part of the block list come from Search, © 2026 Office Commun.
-"Search" and its icon are theirs and are not used here.
+"Search" and its icon are theirs and are not used here. Seek is not made, endorsed or supported by them.
