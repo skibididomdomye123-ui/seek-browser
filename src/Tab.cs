@@ -155,8 +155,8 @@ namespace Seek
             };
             core.WebMessageReceived += (s, e) => { if (mine()) Said(s, e); };
             core.ContextMenuRequested += (s, e) => { if (mine()) Window.PageMenu(this, e); };
-            core.WebResourceRequested += Shield.Check(this);
-            Shield.Watch(core);
+            await Shield.Guard(this, core);
+            if (Page != page) return;
             await Wardrobe();
         }
 
@@ -326,7 +326,7 @@ namespace Seek
         {
             try
             {
-                if (Core == null) { if (Url == "") return; await Wake(); if (Core == null) return; }
+                if (Core == null || making != null && !making.IsCompleted) { if (Url == "") return; await Wake(); if (Core == null) return; } // asleep, or only just waking
                 if (along == null && Core.CanGoBack) { Core.GoBack(); return; }
                 if (back.Count == 0) { if (Opener != null && Window.Tabs.Contains(Opener)) { var o = Opener; Window.Close(this, true); Window.Show(o); } return; }
                 var here = along ?? Url; var after = along == null ? (await Trail())[1] : new List<string>();
@@ -341,7 +341,7 @@ namespace Seek
         {
             try
             {
-                if (Core == null) { if (Url == "") return; await Wake(); if (Core == null) return; }
+                if (Core == null || making != null && !making.IsCompleted) { if (Url == "") return; await Wake(); if (Core == null) return; } // asleep, or only just waking
                 if (along == null && Core.CanGoForward) { Core.GoForward(); return; }
                 if (ahead.Count == 0) return;
                 var here = along ?? Url; var before = along == null ? (await Trail())[0] : new List<string>();

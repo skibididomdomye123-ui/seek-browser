@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek")]
 [assembly: AssemblyProduct("Seek")]
 [assembly: AssemblyDescription("A small, quiet web browser for Windows")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
-[assembly: AssemblyInformationalVersion("1.00")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyInformationalVersion("1.01")]
 
 namespace Seek
 {
@@ -101,7 +101,7 @@ namespace Seek
                 await Engine;
                 foreach (var a in arguments) Open(a);
                 Listen();
-                Ease.Begin();
+                Ease.Begin(); Meter.Begin();
             }
             catch (WebView2RuntimeNotFoundException)
             {
@@ -273,6 +273,22 @@ namespace Seek
                 }
             }
             catch (Exception) { return 0; }
+        }
+        /// That, and the processor time it has had so far, in milliseconds.
+        public static bool Use(int pid, out long memory, out double busy)
+        {
+            memory = 0; busy = 0;
+            try
+            {
+                using (var p = System.Diagnostics.Process.GetProcessById(pid))
+                {
+                    var m = new MEMORY(); m.cb = (uint)Marshal.SizeOf(m);
+                    memory = GetProcessMemoryInfo(p.Handle, ref m, m.cb) ? (long)m.own : p.WorkingSet64;
+                    busy = p.TotalProcessorTime.TotalMilliseconds;
+                    return true;
+                }
+            }
+            catch (Exception) { return false; } // gone in between
         }
         [StructLayout(LayoutKind.Sequential)] struct STATUS { public uint size, load; public ulong all, free, c, d, e, f, g; }
         [DllImport("kernel32.dll")] static extern bool GlobalMemoryStatusEx(ref STATUS s);

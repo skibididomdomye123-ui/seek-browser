@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek Browser Setup")]
 [assembly: AssemblyProduct("Seek Browser")]
 [assembly: AssemblyDescription("Installs Seek Browser for you, with anything of Microsoft's it needs")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyFileVersion("1.0.1.0")]
 
 /// Puts Seek in place for the person running it: no administrator, nothing outside their own folders.
 /// What Seek stands on, .NET Framework 4.8 and the WebView2 Runtime, comes from Microsoft if it is missing.
@@ -179,6 +179,13 @@ static class Setup
         l.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, l, null);
     }
 
+    static string Target(string at)
+    {
+        var t = Type.GetTypeFromProgID("WScript.Shell");
+        var l = t.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, Activator.CreateInstance(t), new object[] { at });
+        return l.GetType().InvokeMember("TargetPath", BindingFlags.GetProperty, null, l, null) as string;
+    }
+
     static int Uninstall()
     {
         var self = Assembly.GetExecutingAssembly().Location;
@@ -201,7 +208,7 @@ static class Setup
         foreach (var n in Parts.Concat(new[] { "Uninstall.exe" }))
             for (var i = 0; i < 20; i++) try { File.Delete(Path.Combine(folder, n)); break; } catch (Exception) { Thread.Sleep(250); }
         try { Directory.Delete(folder); } catch (Exception) { } // only if nothing of yours is in it
-        foreach (var l in new[] { Menu, Desk }) try { File.Delete(l); } catch (Exception) { }
+        foreach (var l in new[] { Menu, Desk }) try { if (File.Exists(l) && string.Equals(Target(l), exe, StringComparison.OrdinalIgnoreCase)) File.Delete(l); } catch (Exception) { } // another copy of Seek keeps its own
         Registry.CurrentUser.DeleteSubKeyTree(Key, false);
         if (wipe) try { Directory.Delete(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Full), true); } catch (Exception) { }
         if (!silent) MessageBox.Show(T("Seek Browser is removed.", "Đã gỡ Seek Browser."), Full);
@@ -242,7 +249,7 @@ static class Setup
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
             var mark = new PictureBox { Location = new Point(28, 28), Size = new Size(48, 48), SizeMode = PictureBoxSizeMode.Zoom }; if (Icon != null) mark.Image = new Icon(Icon, 48, 48).ToBitmap();
             var name = new Label { Text = Full, Font = new Font("Segoe UI Semibold", 15f), Location = new Point(87, 22), AutoSize = true };
-            var what = new Label { Text = T("A small, quiet web browser. Version 1.00", "Trình duyệt web nhỏ, yên tĩnh. Bản 1.00"), ForeColor = Color.DimGray, Location = new Point(90, 56), AutoSize = true };
+            var what = new Label { Text = T("A small, quiet web browser. Version 1.01", "Trình duyệt web nhỏ, yên tĩnh. Bản 1.01"), ForeColor = Color.DimGray, Location = new Point(90, 56), AutoSize = true };
             line.SetBounds(28, 98, 384, 44);
             var miss = new[] { HasNet ? null : ".NET Framework 4.8", HasView ? null : "WebView2 Runtime" }.Where(x => x != null).ToArray();
             line.Text = miss.Length == 0 ? T("This PC has everything Seek needs.", "Máy này đã có đủ những thứ Seek cần.") : T("This PC is missing ", "Máy này còn thiếu ") + string.Join(T(" and ", " và "), miss) + T(". It will be fetched from Microsoft.", ". Bộ cài sẽ tải từ Microsoft.");

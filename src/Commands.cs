@@ -308,7 +308,7 @@ namespace Seek
             App.Store.Touch();
             if (key == "language") { App.Everyone(w => w.Relabel()); Panels("settings"); }
             App.Everyone(w => { if (key == "look") w.LookChanged(); w.Arrange(); w.Push(); });
-            if (key == "block") Tab.Redress();
+            if (key == "block") { Shield.Refit(); Tab.Redress(); }
         }
 
         /// The column and the panel again, in the language just chosen.
@@ -329,6 +329,10 @@ namespace Seek
         public void DownloadMoved() { Push(); if (Over != null && Over.View == "downloads") Panels("downloads"); }
 
         double pushedAt;
+        /// Memory and processor, for the corner of the column.
+        public void Gauge() { if (App.Store.Prefs.meter) Tell(new { t = "meter", mem = Size(Meter.Total), cpu = Percent(Meter.Load) }); }
+        static string Percent(double share) { return (share * 100).ToString(share > 0 && share < .0995 ? "0.0" : "0", System.Globalization.CultureInfo.InvariantCulture) + "%"; }
+
         void Pushed() { pushing = false; pushedAt = Store.Now; State(); }
 
         /// Says how things stand, once, however many things just changed.
@@ -361,7 +365,7 @@ namespace Seek
             Tell(new
             {
                 icons = App.Store.Fresh(Tabs.Select(t => t.SiteHost).Concat(home == null ? new string[0] : home.Select(b => Address.Host(b.url))), drawn),
-                t = "state", alone = Tabs.Count == 1, dark = App.Dark, frame = Tint.Hex(Frame), mode = p.sidebar ? "side" : "top", fold = p.fold, width = p.width - inset, glyph = p.glyph,
+                t = "state", alone = Tabs.Count == 1, dark = App.Dark, frame = Tint.Hex(Frame), mode = p.sidebar ? "side" : "top", fold = p.fold, width = p.width - inset, glyph = p.glyph, meter = p.meter,
                 front = Form.ActiveForm == this || Form.ActiveForm != null && Form.ActiveForm == Over, max = WindowState == FormWindowState.Maximized,
                 card = new { x = c.X - inset, y = c.Y - inset, w = c.Width, h = c.Height },
                 panes = panes.Select((t, i) => new { id = t.Id, blank = t.Url == "", x = rects[Math.Min(i, rects.Count - 1)].X - inset, w = rects[Math.Min(i, rects.Count - 1)].Width, on = t == Active }),

@@ -28,6 +28,7 @@ body.back #lights:not(:hover) button{background:var(--f-live)}
 .ring{width:13px;height:13px;border:1.6px solid var(--f-faint);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite;flex:none;margin:1px}
 @keyframes spin{to{transform:rotate(1turn)}}
 #foot{display:flex;align-items:center;gap:2px}
+#meter{display:flex;gap:8px;align-items:center;flex:none;color:var(--f-muted);font-size:11.5px;font-variant-numeric:tabular-nums;padding:4px 8px;border-radius:7px;white-space:nowrap}#meter:hover{background:var(--f-hover);color:var(--ink)}#meter[hidden]{display:none}.side #meter{align-self:flex-start;margin-bottom:2px}.side.fold #meter{align-self:stretch;flex-direction:column;gap:0;padding:3px 0;font-size:9.5px}
 #spaces{display:flex;align-items:center;gap:1px;min-width:0;overflow:hidden}
 .space{width:18px;height:26px;display:grid;place-items:center}.space i{width:7px;height:7px;border-radius:50%;background:var(--f-faint);transition:transform .15s}.space.on i{transform:scale(1.45)}.space:hover i{transform:scale(1.3)}
 #toast{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--f-muted);font-size:12px;padding:5px 11px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
@@ -83,6 +84,7 @@ const site=door('shield',T('About this site'),show('site')),num=el('span','count
 const bm=door('bookmark',T('Bookmarks'),show('bookmarks')),dl=door('down',T('Downloads'),show('downloads')),gauge=el('div','gauge',el('i'));dl.append(gauge);
 const ext=door('puzzle',T('Extensions'),show('extensions')),spaces=el('div');spaces.id='spaces';const gap=el('div');gap.style.flex='1';
 $('foot').append(more,site,bm,dl,ext,gap,spaces);
+const meter=el('button','meter'),mem=el('span'),cpu=el('span');meter.id='meter';meter.hidden=true;meter.title=T('Memory and processor, Seek and its engine together');meter.append(mem,cpu);meter.onclick=show('memory');$('foot').before(meter);
 const omni=new Omni($('field'),{escape(){if(omni.input.value){omni.reset('');omni.ask()}}});
 
 /* Rows are kept and changed in place, so nothing flickers under the pointer. */
@@ -124,7 +126,7 @@ function makePlay(){const r=el('div','row');r.onclick=e=>{if(!e.target.closest('
 let toastTimer,wasBlank=null;
 function state(s){S=s;Object.assign(look.icons,s.icons);document.documentElement.classList.toggle('dark',s.dark);document.body.style.setProperty('--frame',s.frame);document.body.style.setProperty('--w',(s.fold?72:s.width)+'px');
   document.body.className=s.mode+(s.fold?' fold':'')+(s.front?'':' back');look.glyph=s.glyph;
-  rows($('pins'),s.pins,makePin,dressPin);rows($('tabs'),s.tabs,makeTab,dressTab);rows($('playing'),s.playing,makePlay,dressPlay);
+  if(!s.meter)meter.hidden=true;rows($('pins'),s.pins,makePin,dressPin);rows($('tabs'),s.tabs,makeTab,dressTab);rows($('playing'),s.playing,makePlay,dressPlay);
   $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
   if(rel.firstChild!==(s.loading?going:still)){rel.replaceChildren(s.loading?going:still);rel.setAttribute('aria-label',T(s.loading?'Stop':'Reload'))}
   const tip=(b,l,k)=>{const t=T(l)+(k?'   '+k:'');if(b.title!==t)b.title=t};tip(rel,s.loading?'Stop':'Reload',s.loading?'Esc':s.keys.reload);tip(back,'Back',s.keys.back);tip(fwd,'Forward',s.keys.forward);tip($('new'),'New tab',s.keys.newTab);tip(dl,'Downloads',s.keys.downloads);
@@ -144,7 +146,7 @@ function pull(e,move){if(e.button)return;e.preventDefault();let wait=0;const m=e
 $('grip').onpointerdown=e=>pull(e,x=>say({a:'width',w:x+5}));
 $('tabs').addEventListener('wheel',e=>{if(S.mode==='top')$('tabs').scrollLeft+=e.deltaY||e.deltaX},{passive:true});
 $('rest').oncontextmenu=e=>{e.preventDefault();say({a:'menu',what:'space',id:S.space,x:e.clientX,y:e.clientY})};
-chrome.webview.addEventListener('message',({data:m})=>{if(m.t!=='state'&&m.icons)Object.assign(look.icons,m.icons);if(m.t==='state')state(m);else if(m.t==='panel'){const w=open('about:blank'),put=()=>{if(!w||w.closed)return;if(!w.chrome?.webview){setTimeout(put,8);return}w.document.write(m.html);w.document.close()};put()}else if(m.t==='icon'){look.icons[m.host]=m.data;if(S)state(S)}else if(m.t==='near'){$('bar').classList.toggle('near',!!m.on);const s=m.on&&spot(m.X,m.Y);mark2(s&&s.matches('.row,.pin')&&s.id!=='new'?s:null)}else if(m.t==='land')put(m.id,m.X,m.Y);else if(m.t==='field'){omni.input.focus();omni.input.select()}else if(m.t==='answers')omni.answers(m)});
+chrome.webview.addEventListener('message',({data:m})=>{if(m.t!=='state'&&m.icons)Object.assign(look.icons,m.icons);if(m.t==='state')state(m);else if(m.t==='panel'){const w=open('about:blank'),put=()=>{if(!w||w.closed)return;if(!w.chrome?.webview){setTimeout(put,8);return}w.document.write(m.html);w.document.close()};put()}else if(m.t==='icon'){look.icons[m.host]=m.data;if(S)state(S)}else if(m.t==='meter'){mem.textContent=m.mem;cpu.textContent='CPU '+m.cpu;meter.hidden=!S?.meter}else if(m.t==='near'){$('bar').classList.toggle('near',!!m.on);const s=m.on&&spot(m.X,m.Y);mark2(s&&s.matches('.row,.pin')&&s.id!=='new'?s:null)}else if(m.t==='land')put(m.id,m.X,m.Y);else if(m.t==='field'){omni.input.focus();omni.input.select()}else if(m.t==='answers')omni.answers(m)});
 addEventListener('contextmenu',e=>{if(e.target.tagName!=='INPUT')e.preventDefault()});
 say({a:'ready'});
 </script>

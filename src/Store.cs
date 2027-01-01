@@ -22,6 +22,7 @@ namespace Seek
         public bool fold = false;
         public string glyph = "icons";
         public bool block = true;
+        public bool meter = true;
         public bool sleep = true;
         public string pace = "normal";
         public bool autoFloat = true;

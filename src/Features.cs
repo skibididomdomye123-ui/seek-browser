@@ -13,50 +13,6 @@ using Microsoft.Web.WebView2.Core;
 
 namespace Seek
 {
-    /// The ad blocker. Only requests to the hosts below are ever handed to Seek; the rest never leave the engine.
-    static class Shield
-    {
-        static readonly HashSet<string> hosts = new HashSet<string>(App.Resource("blocked.txt")
-            .Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(l => l.Trim()).Where(l => l != "" && l[0] != '#'));
-
-        public const string Cosmetic = "ins.adsbygoogle,[id^=\"google_ads_iframe\"],[id^=\"div-gpt-ad\"],[id^=\"taboola-\"],.OUTBRAIN,.trc_rbox_container,amp-ad{display:none!important}\n";
-
-        public static void Watch(CoreWebView2 core)
-        {
-            foreach (var h in hosts)
-                core.AddWebResourceRequestedFilter("*://*" + h + "/*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
-        }
-
-        public static bool Listed(string host)
-        {
-            while (host != "")
-            {
-                if (hosts.Contains(host)) return true;
-                var dot = host.IndexOf('.');
-                host = dot < 0 ? "" : host.Substring(dot + 1);
-            }
-            return false;
-        }
-
-        public static EventHandler<CoreWebView2WebResourceRequestedEventArgs> Check(Tab tab)
-        {
-            return (s, e) =>
-            {
-                if (!App.Store.Prefs.block) return;
-                Uri u;
-                if (!Uri.TryCreate(e.Request.Uri, UriKind.Absolute, out u)) return;
-                var page = Address.Host(tab.Nav);
-                var host = u.Host.ToLowerInvariant();
-                // Third parties only: a listed site you go to yourself opens.
-                if (e.ResourceContext == CoreWebView2WebResourceContext.Document && e.RequestedSourceKind == CoreWebView2WebResourceRequestSourceKinds.Document && e.Request.Uri == tab.Nav) return;
-                if (!Listed(host) || Address.Site(host) == Address.Site(page) || App.Store.Paused.Contains(page)) return;
-                e.Response = App.Env.CreateWebResourceResponse(null, 403, "Blocked", "");
-                tab.Blocked++;
-                tab.Window.Push();
-            };
-        }
-    }
-
     static class Scripts
     {
         static readonly string wear = App.Resource("wear.js"), reader = App.Resource("reader.js"), hide = App.Resource("hide.js");

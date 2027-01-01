@@ -74,6 +74,8 @@ namespace Seek
         /// What each tab takes, as Task Manager counts it. Tabs of one site can share a process, and then its size.
         async Task ShowMemory()
         {
+            var parts = new Dictionary<string, double[]>();
+            Action<string, int, long> part = (k, pid, n) => { double[] a; if (!parts.TryGetValue(k, out a)) parts[k] = a = new double[2]; double b; a[0] += n; if (Meter.Busy.TryGetValue(pid, out b)) a[1] += b; };
             var size = new Dictionary<uint, long>(); long rest = Native.Memory(System.Diagnostics.Process.GetCurrentProcess().Id);
             foreach (var p in await App.Env.GetProcessExtendedInfosAsync())
             {
@@ -87,14 +89,17 @@ namespace Seek
                     if (counted.Add(p.ProcessInfo.ProcessId + "-" + top.FrameId)) size[top.FrameId] = had + n;
                 }
                 if (!mine) rest += n; else shared += n;
+                var kind = p.ProcessInfo.Kind;
+                part(mine ? "Web pages" : kind == CoreWebView2ProcessKind.Gpu ? "Graphics" : kind == CoreWebView2ProcessKind.Utility ? "Network, sound and storage" : kind == CoreWebView2ProcessKind.Renderer && p.AssociatedFrameInfos.Count == 0 ? "Extensions and spare" : "Seek and its engine", p.ProcessInfo.ProcessId, n);
             }
+            var self = System.Diagnostics.Process.GetCurrentProcess().Id; part("Seek and its engine", self, Native.Memory(self));
             counted.Clear(); var all = rest + shared; shared = 0;
             Func<Tab, long> of = t => { long n; return t.Core != null && size.TryGetValue(t.Core.FrameId, out n) ? n : 0; };
             var tabs = Tabs.Where(t => !t.Blank).OrderByDescending(of).ToList();
             Over.Open("list", new
             {
                 what = "memory", title = L.F("Memory: {0}", Size(all)), empty = "No pages are open.", clear = tabs.Any(t => t.Page != null && !Panes.Contains(t)) ? "Put the others to sleep" : null,
-                note = L.F("Seek and its engine take {0} of it, whatever is open.", Size(rest)),
+                parts = parts.OrderByDescending(x => x.Value[0]).Select(x => new { name = x.Key, mem = Size((long)x.Value[0]), cpu = App.Store.Prefs.meter ? Percent(x.Value[1]) : null }),
                 rows = tabs.Select(t => new { id = t.Id, title = t.Label, sub = t.Asleep ? L.T("Asleep") : Size(of(t)), host = t.SiteHost, can = t.Page != null && !t.Private && !Panes.Contains(t) })
             }, 520, -1, -1, tabs.Select(t => t.SiteHost));
         }
@@ -156,7 +161,7 @@ namespace Seek
                     if (css.Trim() == "") s.Styles.Remove(host); else s.Styles[host] = css;
                     s.Touch(); await Tab.Redress(); break;
                 case "site":
-                    if (act == "block") { if (!s.Paused.Remove(host)) s.Paused.Add(host); s.Touch(); await Tab.Redress(); Reload(false); Push(); }
+                    if (act == "block") { if (!s.Paused.Remove(host)) s.Paused.Add(host); s.Touch(); await Shield.Refit(); await Tab.Redress(); Reload(false); Push(); }
                     else if (act == "awake") { if (!s.Awake.Remove(host)) s.Awake.Add(host); s.Touch(); }
                     else if (act == "dark") Darken();
                     else if (act == "data" && Active.Core != null)
