@@ -12,8 +12,8 @@ namespace Seek
     static class Ease
     {
         static Timer clock;
-        static double stirred = Store.Now, eased, front = Store.Now;
-        static readonly bool off = Environment.GetEnvironmentVariable("SEEK_EASE") == "off", busy = Environment.GetEnvironmentVariable("SEEK_EASE") == "busy"; // for tests: none of this, or as if always in use
+        static double stirred = Store.Now, eased;
+        static readonly bool off = Environment.GetEnvironmentVariable("SEEK_EASE") == "off";
 
         public static void Begin()
         {
@@ -30,66 +30,44 @@ namespace Seek
         {
             if (App.Env == null || App.Quitting) return;
             var now = Store.Now;
-            var before = busy || Native.Front;
-            if (before) front = now;
             // Never under a download or a page on its way: it would be seen.
             if (Downloads.Busy > 0 || Extensions.Doing != null || App.Windows.Any(w => w.Tabs.Any(t => t.Loading && now - t.Seen < 30000))) return;
-            // While you read, scroll or watch there is no pause to do it in, so it goes a little at a time.
-            if ((before || App.Windows.Any(w => w.Tabs.Any(Playing))) && now - stirred > 6000 && now - eased > 6000 && now - squeezed > 30000 && !squeezing) Squeeze();
-            var fresh = Math.Max(stirred, front) > eased;
-            var since = now - eased;
-            if (before ? busy || Native.Untouched < 1500 || now - stirred < 8000 || since < (stirred > eased ? 20000 : 300000) : now - front < 8000 || !fresh && since < 300000) return;
-            // Under a sound or a floating video only what has no part in it, or it would be heard.
-            if (App.Windows.Any(w => w.Tabs.Any(Playing))) Around(); else Go();
+            if (now - stirred < 6000) return;
+            // A little at a time, down to what is being used and no further. Taking everything at once shows a very
+            // small number for a moment, and then all of it coming back. Only with Windows short of memory is it worth that.
+            if (Native.MemoryShort && now - eased > 60000 && !App.Windows.Any(w => w.Tabs.Any(Playing))) Go();
+            else if (!squeezing) Squeeze();
         }
 
-        static double squeezed; static bool squeezing;
-        static readonly Dictionary<int, long> left = new Dictionary<int, long>(); // what each process was left with
+        static bool squeezing;
+        /// What a process had and was pressed down to, and until when it is left alone because it took that back.
+        class Size { public long Before, Left; public double Until; }
+        static readonly Dictionary<int, Size> sizes = new Dictionary<int, Size>();
 
         static async void Squeeze()
         {
             squeezing = true;
             try
             {
-                // Only what has grown since; the rest is down to what it uses.
-                var big = new List<int>();
+                if (sizes.Count > 200) sizes.Clear();
+                var now = Store.Now;
                 foreach (var p in App.Env.GetProcessInfos())
                 {
-                    long was; var has = Native.Memory(p.ProcessId);
-                    if (has > 30000000 && (!left.TryGetValue(p.ProcessId, out was) || has > was * 1.4)) big.Add(p.ProcessId);
+                    var id = p.ProcessId; var has = Native.Memory(id); Size s;
+                    if (has < 5000000) continue;
+                    if (!sizes.TryGetValue(id, out s)) sizes[id] = s = new Size();
+                    // A step at a time, for as long as nobody misses it. What comes straight back is in use.
+                    else if (now < s.Until && has < s.Left * 1.15) continue;
+                    else if (s.Left > 0 && s.Until == 0 && has > s.Before * 0.98) { s.Left = has; s.Until = now + 30000; continue; }
+                    s.Until = 0; s.Before = has;
+                    s.Left = await Task.Run(() => { Native.Squeeze(id); return Native.Memory(id); });
                 }
-                if (left.Count > 200) left.Clear();
-                // One after another: together they would wait on each other, and that shows.
-                foreach (var p in big) left[p] = await Task.Run(() => { Native.Squeeze(p); return Native.Memory(p); });
             }
             catch (Exception x) { App.Log(x); }
-            finally { squeezing = false; squeezed = Store.Now; }
+            finally { squeezing = false; }
         }
 
         static bool Playing(Tab t) { return t.Audible || t.Floating; }
-
-        static async void Around()
-        {
-            eased = Store.Now;
-            try
-            {
-                var all = await App.Env.GetProcessExtendedInfosAsync();
-                var heard = new HashSet<uint>(App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null && Playing(t)).Select(t => t.Core.FrameId));
-                foreach (var p in all)
-                {
-                    // A page with a frame of its own elsewhere may be playing from there, so the whole family is left alone.
-                    // The engine's main process only starts a sound; the sound itself doesn't pass through it.
-                    var main = p.ProcessInfo.Kind == CoreWebView2ProcessKind.Browser;
-                    if (!main && (p.ProcessInfo.Kind != CoreWebView2ProcessKind.Renderer || p.AssociatedFrameInfos.Count == 0)) continue;
-                    var part = false;
-                    foreach (var f in p.AssociatedFrameInfos) { var top = f; while (top.ParentFrameInfo != null) top = top.ParentFrameInfo; if (heard.Contains(top.FrameId)) { part = true; break; } }
-                    if (!part && Native.Memory(p.ProcessInfo.ProcessId) > 5000000) Native.Trim(p.ProcessInfo.ProcessId);
-                }
-                GC.Collect();
-                Native.Trim(System.Diagnostics.Process.GetCurrentProcess().Id);
-            }
-            catch (Exception x) { App.Log(x); }
-        }
 
         public static void Go()
         {

@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek")]
 [assembly: AssemblyProduct("Seek")]
 [assembly: AssemblyDescription("A small, quiet web browser for Windows")]
-[assembly: AssemblyVersion("1.0.2.0")]
-[assembly: AssemblyFileVersion("1.0.2.0")]
-[assembly: AssemblyInformationalVersion("1.02")]
+[assembly: AssemblyVersion("1.0.3.0")]
+[assembly: AssemblyFileVersion("1.0.3.0")]
+[assembly: AssemblyInformationalVersion("1.03")]
 
 namespace Seek
 {
@@ -309,13 +309,9 @@ namespace Seek
             if (h == IntPtr.Zero) return;
             try
             {
-                for (var i = 0; i < 6; i++)
-                {
-                    long has; using (var p = System.Diagnostics.Process.GetProcessById(pid)) has = p.WorkingSet64;
-                    var less = Math.Max(60L << 20, has / 10 * 9);
-                    if (less >= has || !SetProcessWorkingSetSizeEx(h, (IntPtr)(1 << 20), (IntPtr)less, 6)) break; // 6: a ceiling that holds, a floor that doesn't
-                    System.Threading.Thread.Sleep(200);
-                }
+                long has; using (var p = System.Diagnostics.Process.GetProcessById(pid)) has = p.WorkingSet64;
+                var less = Math.Max(12L << 20, has / 10 * 9);
+                if (less < has && SetProcessWorkingSetSizeEx(h, (IntPtr)(1 << 20), (IntPtr)less, 6)) System.Threading.Thread.Sleep(150); // 6: a ceiling that holds, a floor that doesn't
             }
             catch (Exception) { } // gone in between
             finally { SetProcessWorkingSetSizeEx(h, (IntPtr)(1 << 20), (IntPtr)(1400L << 20), 10); CloseHandle(h); } // 10: free to grow again
@@ -328,10 +324,6 @@ namespace Seek
             SetProcessWorkingSetSize(h, (IntPtr)(-1), (IntPtr)(-1));
             CloseHandle(h);
         }
-        [StructLayout(LayoutKind.Sequential)] struct INPUT { public uint size, at; }
-        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref INPUT i);
-        /// How long ago, in milliseconds, anybody touched the keyboard or the mouse.
-        public static uint Untouched { get { var i = new INPUT { size = 8 }; return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.at) : 0; } }
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint which);
