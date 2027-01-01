@@ -27,7 +27,7 @@ namespace Seek
         bool whole, wasMax, closing; // whole: F11, where full screen is the window's and not a page's
         readonly HashSet<string> drawn = new HashSet<string>(); // sites whose icon the column already has
         string toast; double toastAt;
-        readonly Timer clock = new Timer { Interval = 15000 };
+        readonly Timer clock = new Timer { Interval = 5000 };
         readonly Timer cycling = new Timer { Interval = 40 };
         List<Tab> cycle; int cycleAt;
 
@@ -159,7 +159,7 @@ namespace Seek
             if (full != null && full != tab) { if (whole && tab.Url != "") full = tab; else FullScreen(full, false); }
             Active = tab; SpaceId = tab.SpaceId; last[SpaceId] = tab;
             if (cycle == null) { recent.Remove(tab); recent.Insert(0, tab); }
-            tab.Seen = Store.Now; Ease.Stir();
+            tab.Seen = Store.Now; tab.Stayed = 0; Ease.Stir();
             Arrange(); Push(); Redraw();
             App.Store.Touch();
             try
@@ -477,11 +477,11 @@ namespace Seek
         public bool Showing(Tab t) { return WindowState != FormWindowState.Minimized && Panes.Contains(t); }
 
         /// How many pages are kept loaded: the number chosen in Settings, or what suits this PC.
-        static int Room { get { var n = App.Store.Prefs.keep; return n > 0 ? n : Native.Installed < 5 ? 4 : Native.Installed < 9 ? 6 : Native.Installed < 20 ? 8 : 12; } }
+        static int Room { get { var n = App.Store.Prefs.keep; return n > 0 ? n : Native.Installed < 5 ? 3 : Native.Installed < 9 ? 4 : Native.Installed < 20 ? 5 : 8; } }
         static int Loaded { get { return App.Windows.Sum(w => w.Tabs.Count(t => t.Page != null)); } }
         public bool Crowded { get { return App.Store.Prefs.sleep && Loaded >= Room; } }
 
-        /// Left alone two minutes a page stops running, and sooner when many are loaded; left for the time
+        /// Left alone eight seconds a page hands back what it isn't using, and after 45 it stops running; left for the time
         /// chosen in Settings it gives its memory back. Past the room there is, the longest unseen go after
         /// two minutes, past twice that after half a minute, and with Windows short of memory after one.
         async void SleepOld()
@@ -491,18 +491,17 @@ namespace Seek
             try
             {
                 string test = Environment.GetEnvironmentVariable("SEEK_SLEEP_SECONDS"), testRest = Environment.GetEnvironmentVariable("SEEK_REST_SECONDS");
-                var wait = test != null ? double.Parse(test) * 1000 : (App.Store.Prefs.pace == "sooner" ? 5 : App.Store.Prefs.pace == "later" ? 60 : 15) * 60000.0;
-                var rest = testRest != null ? double.Parse(testRest) * 1000 : 2 * 60000.0;
+                var wait = test != null ? double.Parse(test) * 1000 : (App.Store.Prefs.pace == "sooner" ? 2 : App.Store.Prefs.pace == "later" ? 30 : 5) * 60000.0;
+                var rest = testRest != null ? double.Parse(testRest) * 1000 : 45000.0;
                 if (Native.MemoryShort) wait = Math.Min(wait, 60000);
-                var loaded = Loaded; var many = loaded - Room;
-                if (testRest == null && loaded * 2 > Room) rest = 45000;
+                var many = Loaded - Room;
                 foreach (var t in Tabs.OrderBy(t => t.Seen).ToList())
                 {
-                    if (Showing(t)) { t.Seen = Store.Now; continue; }
+                    if (Showing(t)) { t.Seen = Store.Now; t.Light = t.Seen; continue; }
                     if (t.Page == null || t.Audible || t.Floating || t.Loading || t.Fetching > 0) continue;
                     if (t.Pinned && t.SpaceId == SpaceId || App.Store.Awake.Contains(t.SiteHost)) continue;
                     var away = Store.Now - t.Seen;
-                    if (away >= (many > Room ? Math.Min(wait, 30000) : many > 0 ? Math.Min(wait, 2 * 60000) : wait) && !t.Private && !Panes.Contains(t) && await t.Doze(false)) { many--; Push(); }
+                    if (away >= (many > Room ? Math.Min(wait, 30000) : many > 0 ? Math.Min(wait, 2 * 60000) : wait) && !t.Private && !Panes.Contains(t) && Store.Now - t.Stayed > 60000 && await t.Doze(false)) { many--; Push(); }
                     else if (away >= rest) await t.Rest();
                 }
                 await Settle();
@@ -518,7 +517,10 @@ namespace Seek
         {
             try
             {
-                var still = new HashSet<uint>(App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null && t.Core.IsSuspended).Select(t => t.Core.FrameId));
+                // A page left a moment ago still runs, and takes back what it goes on using.
+                var left = App.Windows.SelectMany(w => w.Tabs.Where(t => t.Core != null && Store.Now - t.Light > 15000 && !t.Loading && !t.Audible && !t.Floating && !w.Showing(t) && Store.Now - t.Seen > 8000)).ToList();
+                var still = new HashSet<uint>(App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null && t.Core.IsSuspended).Concat(left).Select(t => t.Core.FrameId));
+                foreach (var t in left) t.Light = Store.Now;
                 if (still.Count == 0) return;
                 foreach (var p in await App.Env.GetProcessExtendedInfosAsync())
                 {

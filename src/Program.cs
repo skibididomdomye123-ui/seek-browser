@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek")]
 [assembly: AssemblyProduct("Seek")]
 [assembly: AssemblyDescription("A small, quiet web browser for Windows")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
-[assembly: AssemblyInformationalVersion("1.01")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
+[assembly: AssemblyInformationalVersion("1.02")]
 
 namespace Seek
 {
@@ -84,7 +84,9 @@ namespace Seek
                 var options = new CoreWebView2EnvironmentOptions
                 {
                     AreBrowserExtensionsEnabled = true,
-                    AdditionalBrowserArguments = (Chosen("\"lean\":(true)") != null ? "--js-flags=--optimize-for-size " : "") + Environment.GetEnvironmentVariable("SEEK_ENGINE_ARGS")
+                    // A page's scripts get 4 MB to put new things in before they tidy up, not 16 or 32 of which three are kept;
+                    // and what a page loaded is kept on disk once nothing shows it, not in memory as well.
+                    AdditionalBrowserArguments = "--js-flags=--max-semi-space-size=4" + (Chosen("\"lean\":(true)") != null ? ",--optimize-for-size" : "") + " --disable-features=MemoryCacheStrongReference " + Environment.GetEnvironmentVariable("SEEK_ENGINE_ARGS")
                 };
                 if (Chosen("\"language\":\"(vi|en)\"") != null) options.Language = Chosen("\"language\":\"(vi|en)\"");
                 // The engine starts while the window is already being put up.
@@ -298,6 +300,26 @@ namespace Seek
         [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
         [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSize(IntPtr h, IntPtr min, IntPtr max);
+        [DllImport("kernel32.dll")] static extern bool SetProcessWorkingSetSizeEx(IntPtr h, IntPtr min, IntPtr max, uint how);
+        /// The same a little at a time, for what is in use: held for a moment to less than it has, a process lets go
+        /// of what it touched longest ago and keeps the rest, where Trim takes everything and lets it come back.
+        public static void Squeeze(int pid)
+        {
+            var h = OpenProcess(0x1100, false, pid);
+            if (h == IntPtr.Zero) return;
+            try
+            {
+                for (var i = 0; i < 6; i++)
+                {
+                    long has; using (var p = System.Diagnostics.Process.GetProcessById(pid)) has = p.WorkingSet64;
+                    var less = Math.Max(60L << 20, has / 10 * 9);
+                    if (less >= has || !SetProcessWorkingSetSizeEx(h, (IntPtr)(1 << 20), (IntPtr)less, 6)) break; // 6: a ceiling that holds, a floor that doesn't
+                    System.Threading.Thread.Sleep(200);
+                }
+            }
+            catch (Exception) { } // gone in between
+            finally { SetProcessWorkingSetSizeEx(h, (IntPtr)(1 << 20), (IntPtr)(1400L << 20), 10); CloseHandle(h); } // 10: free to grow again
+        }
         /// Gives the memory a process isn't touching back to Windows.
         public static void Trim(int pid)
         {

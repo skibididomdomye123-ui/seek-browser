@@ -44,9 +44,9 @@ English and Vietnamese (Settings → General). The words are in `ui/vi.txt`.
 
 ## Memory
 
-An empty tab costs nothing. A page left alone stops running after two minutes, or 45 seconds when many are loaded, and its memory goes back to Windows; later it sleeps and is loaded again when you return. Settings → Tabs has how soon, and how many pages are kept loaded. "Keep this site awake", in a tab's menu, leaves a site out of all this.
+An empty tab costs nothing. A page you leave hands back what it isn't using after a few seconds and stops running after 45; after five minutes, or two when many are loaded, it sleeps and is loaded again when you return. Settings → Tabs has how soon, and how many pages are kept loaded. "Keep this site awake", in a tab's menu, leaves a site out of all this.
 
-Seek and its engine also hand back to Windows what starting up and loading leave behind, whenever you pause or go to another app. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 91 MB to 31 MB after 40 seconds, one simple page from 114 MB to 43 MB. It climbs again as you use it. What the engine has reserved (commit) hardly changes. While something plays, the page it plays in and the parts that carry sound and picture are left alone and the rest is still handed back. *Free Memory Now* does the same at once.
+Seek and its engine also hand back to Windows what starting up and loading leave behind, whenever you pause or go to another app. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 91 MB to 31 MB after 40 seconds, one simple page from 114 MB to 43 MB. It climbs again as you use it. What the engine has reserved (commit) hardly changes. While you scroll or something plays it goes a little at a time, oldest first, so that nothing stutters. A page's scripts get less room for scraps, and what it loaded isn't kept in memory once nothing shows it. *Free Memory Now* does the same at once.
 
 Everything Seek keeps is in `%LOCALAPPDATA%\Seek Browser` (`%LOCALAPPDATA%\Seek` if you began with an early version). Delete that folder and it is as new.
 

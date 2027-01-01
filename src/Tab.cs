@@ -54,7 +54,7 @@ namespace Seek
         public Window Window;
         public string Nav = "", Url = "", Title = "", Name, SpaceId, Home;
         public bool Pinned, Private, Loading, Audible, Reading, Floating, Muted;
-        public double Seen = Store.Now;
+        int step; public double Seen = Store.Now; public double Light, Stayed; // when it last handed back its memory, and when it was last found unfit for sleep
         public int Blocked, Fetching;
         public List<Tab> Split;
         public Tab Opener;
@@ -67,7 +67,7 @@ namespace Seek
         readonly List<string> back = new List<string>();
         List<string> ahead = new List<string>();
         // Going along the trail from before a sleep: where to, and that the next navigation is that one.
-        string along; bool own;
+        string along; bool own; ulong trip;
 
         public bool Blank { get { return Url == "" && Page == null; } }
         public bool Asleep { get { return Page == null && Url != ""; } }
@@ -165,7 +165,7 @@ namespace Seek
         void Starting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
             Loading = true; Reading = false; Blocked = 0; Nav = e.Uri;
-            if (own) own = false; else if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument) ahead.Clear();
+            if (along != null && e.Uri == along) { trip = e.NavigationId; own = false; } else if (own) own = false; else if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument) ahead.Clear();
             Dress(e.Uri);
             Window.Push();
         }
@@ -205,16 +205,17 @@ namespace Seek
 
         async void Completed(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            Loading = false; Nav = Url; Ease.Stir();
+            Loading = false; Nav = Url; Stayed = 0; Ease.Stir();
             // Under load the word of a new title can come before the page it belongs to is counted as here.
             if (Core != null && Core.DocumentTitle != "") Title = Core.DocumentTitle;
             try
             {
-                if (along != null)
+                if (along != null && e.NavigationId == trip) // not the page before it, whose word can come late
                 {
                     // The trail is Seek's to keep until the page goes somewhere new; the engine starts counting from here.
+                    var mine = step;
                     await Core.CallDevToolsProtocolMethodAsync("Page.resetNavigationHistory", "{}");
-                    along = null;
+                    if (mine == step) along = null; // or you have gone back again meanwhile, and that page does this itself
                 }
                 if (e.IsSuccess && !Private) App.Store.Visited(Url, Title, true);
                 if (wakeScroll > 0)
@@ -333,7 +334,7 @@ namespace Seek
                 if (Core == null || back.Count == 0) return;
                 ahead.InsertRange(0, new[] { here }.Concat(after));
                 var to = back[back.Count - 1]; back.RemoveAt(back.Count - 1);
-                along = to; own = true; Core.Navigate(to);
+                along = to; step++; own = true; Core.Navigate(to);
             }
             catch (Exception x) { App.Log(x); }
         }
@@ -348,7 +349,7 @@ namespace Seek
                 if (Core == null || ahead.Count == 0) return;
                 back.AddRange(before.Concat(new[] { here }));
                 var to = ahead[0]; ahead.RemoveAt(0);
-                along = to; own = true; Core.Navigate(to);
+                along = to; step++; own = true; Core.Navigate(to);
             }
             catch (Exception x) { App.Log(x); }
         }
@@ -378,7 +379,7 @@ namespace Seek
                 if (Url == "about:blank") return false; // written by the page that opened it, and nowhere else
                 if (Core.IsSuspended) Core.Resume();
                 var m = await Scripts.Look(Core);
-                if (m == null || Core == null || !asked && (Window.Panes.Contains(this) || Convert.ToBoolean(m["typed"]) || Convert.ToBoolean(m["live"]))) return false;
+                if (m == null || Core == null || !asked && (Window.Panes.Contains(this) || Convert.ToBoolean(m["typed"]) || Convert.ToBoolean(m["live"]))) { if (!Window.Panes.Contains(this)) Stayed = Store.Now; return false; }
                 var y = Convert.ToDouble(m["y"]);
                 if (along == null)
                 {
