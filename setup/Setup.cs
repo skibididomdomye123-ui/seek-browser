@@ -113,8 +113,18 @@ static class Setup
 
     static IEnumerable<string> Parts { get { return Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("app/")).Select(n => n.Substring(4)); } }
 
+    /// What earlier setups left in the temporary folder. One still at work holds its file, and is passed over.
+    static void Tidy()
+    {
+        var mine = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
+        foreach (var d in Directory.GetDirectories(Path.GetTempPath(), "SeekBrowser-*"))
+            if (!string.Equals(d, mine, StringComparison.OrdinalIgnoreCase))
+                try { foreach (var n in new[] { "Setup.exe", "Uninstall.exe", "microsoft.exe" }) File.Delete(Path.Combine(d, n)); Directory.Delete(d); } catch (Exception) { }
+    }
+
     public static void Install(Action<string, int> say, bool desktop)
     {
+        Tidy();
         if (!HasNet) Need(NetUrl, "/passive /norestart", true, () => HasNet, ".NET Framework 4.8", say);
         if (!HasView) Need(ViewUrl, "/silent /install", false, () => HasView, "WebView2 Runtime", say);
         say(T("Putting Seek in place…", "Đang chép Seek vào máy…"), -1);

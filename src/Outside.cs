@@ -99,7 +99,7 @@ namespace Seek
             using (var sha = SHA256.Create())
                 if (f.Digest == null || !string.Equals(f.Digest, "sha256:" + BitConverter.ToString(sha.ComputeHash(got)).Replace("-", ""), StringComparison.OrdinalIgnoreCase)) throw new Exception("The download isn't what GitHub says it should be, so it was not opened.");
             File.WriteAllBytes(file, got);
-            Process.Start(new ProcessStartInfo(file, "/S /open /nodesktop") { UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(file, "/S /open /nodesktop \"/D=" + Application.StartupPath + "\"") { UseShellExecute = false });
         }
     }
 
