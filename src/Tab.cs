@@ -1,0 +1,406 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+
+namespace Seek
+{
+    /// The bit of window a page is drawn in, with its corners cut round.
+    class Host : Control
+    {
+        public CoreWebView2Controller Page;
+        public int Corner;
+        /// Gives the page all of the room there is, and shows it or not as the window is.
+        public void Fill(bool seen)
+        {
+            if (Page == null) return;
+            Page.Bounds = new Rectangle(0, 0, Math.Max(1, Width), Math.Max(1, Height));
+            if (Page.IsVisible == seen) Page.IsVisible = !seen;
+            Page.IsVisible = seen;
+        }
+        public Host() { SetStyle(ControlStyles.Selectable, false); TabStop = false; }
+        protected override void OnResize(EventArgs e)
+        {
+            base.OnResize(e);
+            Shape();
+            if (Page != null && Width > 0 && Height > 0) Page.Bounds = new Rectangle(0, 0, Width, Height);
+        }
+        public void Shape()
+        {
+            if (Width <= 0 || Height <= 0) return;
+            var old = Region;
+            if (Corner <= 0) Region = null;
+            else using (var p = new GraphicsPath())
+            {
+                int d = Corner * 2, w = Width, h = Height;
+                p.AddArc(0, 0, d, d, 180, 90); p.AddArc(w - d, 0, d, d, 270, 90);
+                p.AddArc(w - d, h - d, d, d, 0, 90); p.AddArc(0, h - d, d, d, 90, 90);
+                p.CloseFigure();
+                Region = new Region(p);
+            }
+            if (old != null) old.Dispose();
+        }
+    }
+
+    /// One page. It costs nothing until it is looked at: the engine behind it is made then.
+    class Tab
+    {
+        public readonly string Id = Store.NewId();
+        public Window Window;
+        public string Nav = "", Url = "", Title = "", Name, SpaceId, Home;
+        public bool Pinned, Private, Loading, Audible, Reading, Floating, Muted;
+        public double Seen = Store.Now;
+        public int Blocked, Fetching;
+        public List<Tab> Split;
+        public Tab Opener;
+        public Host Host;
+        public CoreWebView2Controller Page;
+        public CoreWebView2 Core { get { return Page == null ? null : Page.CoreWebView2; } }
+        Task making;
+        string startScript;
+        double wakeScroll = -1;
+        readonly List<string> back = new List<string>();
+        List<string> ahead = new List<string>();
+        // Going along the trail from before a sleep: where to, and that the next navigation is that one.
+        string along; bool own;
+
+        public bool Blank { get { return Url == "" && Page == null; } }
+        public bool Asleep { get { return Page == null && Url != ""; } }
+        public string Label
+        {
+            get
+            {
+                if (!string.IsNullOrEmpty(Name)) return Name;
+                if (!string.IsNullOrWhiteSpace(Title) && Title != "about:blank") return Title;
+                return Url == "" ? L.T("New tab") : Address.Host(Url) != "" ? Address.Host(Url) : Url;
+            }
+        }
+        public string SiteHost { get { return Address.Host(Url); } }
+        public bool CanBack { get { return Core != null && along == null && Core.CanGoBack || back.Count > 0; } }
+        public bool CanForward { get { return Core != null && along == null && Core.CanGoForward || ahead.Count > 0; } }
+
+        public async Task Ready()
+        {
+            var m = making ?? (making = Make());
+            try { await m; }
+            catch (Exception)
+            {
+                // Not kept, or the tab could never be opened again.
+                if (making == m) { var h = Host; making = null; Host = null; Page = null; if (h != null) { Window.Controls.Remove(h); h.Dispose(); } }
+                throw;
+            }
+        }
+
+        async Task Make()
+        {
+            Host = new Host { Visible = false, BackColor = Window.Ground };
+            Window.Controls.Add(Host);
+            Host.BringToFront();
+            var o = App.Env.CreateCoreWebView2ControllerOptions();
+            o.IsInPrivateModeEnabled = Private;
+            o.DefaultBackgroundColor = Color.White; // as every browser: a page without colours of its own is black on white
+            var page = await App.Env.CreateCoreWebView2ControllerAsync(Host.Handle, o);
+            if (Host == null || Host.IsDisposed) { page.Close(); return; }
+            Page = page; Host.Page = page;
+            page.Bounds = new Rectangle(0, 0, Math.Max(1, Host.Width), Math.Max(1, Host.Height));
+            page.IsVisible = Host.Visible;
+            page.AcceleratorKeyPressed += (s, e) => Window.KeyPressed(s, e); // whichever window it is in by then
+            page.GotFocus += (s, e) => Window.Focused(this);
+            page.ZoomFactorChanged += (s, e) =>
+            {
+                if (Page == page && !Private && SiteHost != "" && !settingZoom) { if (Math.Abs(page.ZoomFactor - 1) < .01) App.Store.Zoom.Remove(SiteHost); else App.Store.Zoom[SiteHost] = page.ZoomFactor; App.Store.Touch(); }
+            };
+            var core = page.CoreWebView2;
+            // A page can outlive its tab while a download finishes; the tab no longer listens to it then.
+            Func<bool> mine = () => Page == page;
+            core.Settings.IsPasswordAutosaveEnabled = !Private;
+            core.Settings.IsGeneralAutofillEnabled = !Private;
+            core.Settings.IsStatusBarEnabled = true;
+            if (Muted) core.IsMuted = true;
+            core.Profile.PreferredColorScheme = App.Dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
+            core.NavigationStarting += (s, e) => { if (mine()) Starting(s, e); };
+            core.SourceChanged += (s, e) =>
+            {
+                if (!mine()) return;
+                Url = core.Source == "about:blank" ? Url : core.Source;
+                if (!Private && !e.IsNewDocument) App.Store.Visited(Url, core.DocumentTitle, true);
+                Window.Push();
+            };
+            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.Push(); };
+            core.DocumentTitleChanged += (s, e) =>
+            {
+                if (!mine()) return;
+                Title = core.DocumentTitle;
+                if (!Private) App.Store.Visited(Url, Title, false);
+                Window.Push();
+            };
+            core.NavigationCompleted += (s, e) => { if (mine()) Completed(s, e); };
+            core.FaviconChanged += async (s, e) => { try { if (mine()) await Icon(); } catch (Exception) { } };
+            core.IsDocumentPlayingAudioChanged += (s, e) => { if (!mine()) return; Audible = core.IsDocumentPlayingAudio; Window.Push(); };
+            core.IsMutedChanged += (s, e) => { if (!mine()) return; Muted = core.IsMuted; Window.Push(); };
+            core.HistoryChanged += (s, e) => { if (mine()) Window.Push(); };
+            core.NewWindowRequested += (s, e) => { if (mine()) NewWindow(s, e); else e.Handled = true; };
+            core.WindowCloseRequested += (s, e) => { if (mine()) Window.BeginInvoke((Action)(() => Window.Close(this, true))); };
+            core.ContainsFullScreenElementChanged += (s, e) => { if (mine()) Window.FullScreen(this, core.ContainsFullScreenElement); };
+            core.DownloadStarting += (s, e) => { if (mine()) Downloads.Start(this, page, e); else e.Cancel = true; };
+            core.ProcessFailed += (s, e) =>
+            {
+                if (mine() && e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
+                    Window.BeginInvoke((Action)(() => { Window.Toast("That page stopped working"); Sleep(); Window.Show(Window.Active); }));
+            };
+            core.WebMessageReceived += (s, e) => { if (mine()) Said(s, e); };
+            core.ContextMenuRequested += (s, e) => { if (mine()) Window.PageMenu(this, e); };
+            core.WebResourceRequested += Shield.Check(this);
+            Shield.Watch(core);
+            await Wardrobe();
+        }
+
+        bool settingZoom;
+
+        void Starting(object sender, CoreWebView2NavigationStartingEventArgs e)
+        {
+            Loading = true; Reading = false; Blocked = 0; Nav = e.Uri;
+            if (own) own = false; else if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument) ahead.Clear();
+            Dress(e.Uri);
+            Window.Push();
+        }
+
+        async void Dress(string url)
+        {
+            try
+            {
+                var host = Address.Host(url);
+                if (Core == null) return;
+                double z;
+                settingZoom = true;
+                if (!App.Store.Zoom.TryGetValue(host, out z)) z = 1;
+                if (Math.Abs(Page.ZoomFactor - z) > .01) Page.ZoomFactor = z;
+                settingZoom = false;
+                await Core.CallDevToolsProtocolMethodAsync("Emulation.setAutoDarkModeOverride", App.Store.Darkened.Contains(host) ? "{\"enabled\":true}" : "{}");
+            }
+            catch (Exception x) { App.Log(x); }
+        }
+
+        /// What you hid and restyled, by site. Handed over before the tab goes anywhere,
+        /// so it is on before a page has drawn anything, however fast the page comes.
+        async Task Wardrobe()
+        {
+            var id = await Core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Wear() + Scripts.Shop);
+            var old = startScript; startScript = id;
+            if (old != null && Core != null) Core.RemoveScriptToExecuteOnDocumentCreated(old);
+        }
+
+        /// The same again in every open page, after a change.
+        public static async Task Redress()
+        {
+            foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null).ToList())
+                try { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); if (t.Core != null) { t.Dress(t.Url); await t.Core.ExecuteScriptAsync(Scripts.Wear()); } }
+                catch (Exception x) { App.Log(x); }
+        }
+
+        async void Completed(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        {
+            Loading = false; Nav = Url; Ease.Stir();
+            // Under load the word of a new title can come before the page it belongs to is counted as here.
+            if (Core != null && Core.DocumentTitle != "") Title = Core.DocumentTitle;
+            try
+            {
+                if (along != null)
+                {
+                    // The trail is Seek's to keep until the page goes somewhere new; the engine starts counting from here.
+                    await Core.CallDevToolsProtocolMethodAsync("Page.resetNavigationHistory", "{}");
+                    along = null;
+                }
+                if (e.IsSuccess && !Private) App.Store.Visited(Url, Title, true);
+                if (wakeScroll > 0)
+                {
+                    var y = wakeScroll; wakeScroll = -1;
+                    await Core.ExecuteScriptAsync("scrollTo(0," + y.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")");
+                }
+                await Icon();
+            }
+            catch (Exception) { }
+            Window.Push(); App.Store.Touch();
+        }
+
+        async Task Icon()
+        {
+            var host = SiteHost;
+            if (Core == null || host == "" || string.IsNullOrEmpty(Core.FaviconUri)) return;
+            using (var s = await Core.GetFaviconAsync(CoreWebView2FaviconImageFormat.Png))
+            {
+                if (s == null) return;
+                var m = new MemoryStream();
+                await s.CopyToAsync(m);
+                if (m.Length == 0 || m.Length > 80000 || host != SiteHost) return;
+                var data = "data:image/png;base64," + Convert.ToBase64String(m.ToArray());
+                if (Private) { Window.Mark(host, data); return; }
+                string had;
+                if (App.Store.Icons.TryGetValue(host, out had) && had == data) return;
+                App.Store.Icons[host] = data; App.Store.IconsMoved = true;
+                App.Everyone(w => w.Remark(host));
+                App.Store.Touch();
+            }
+        }
+
+        async void NewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
+        {
+            e.Handled = true;
+            if (!e.IsUserInitiated) { Window.Toast("A pop-up was stopped"); return; }
+            var behind = Native.Down(0x11) && !Native.Down(0x10) || (Native.GetKeyState(0x04) & 0x8000) != 0;
+            if (behind && Window.Crowded && Address.IsWeb(e.Uri))
+            {
+                // Enough pages are loaded already: this one waits, costing nothing, until it is looked at.
+                Window.Add(new Tab { Private = Private, Opener = this, Url = e.Uri }, this); Window.Push();
+                return;
+            }
+            var later = e.GetDeferral();
+            try
+            {
+                var tab = Window.Add(new Tab { Private = Private, Opener = this, Url = string.IsNullOrEmpty(e.Uri) ? "about:blank" : e.Uri }, this);
+                await tab.Ready();
+                if (tab.Core != null) e.NewWindow = tab.Core;
+                if (!behind) Window.Show(tab); else Window.Push();
+            }
+            catch (Exception x) { App.Log(x); }
+            finally { later.Complete(); }
+        }
+
+        /// A page can only speak while you are picking something to hide on it, and only about itself; the Web Store also when you press its button.
+        void Said(object sender, CoreWebView2WebMessageReceivedEventArgs e)
+        {
+            var shop = e.Source.StartsWith("https://chromewebstore.google.com/");
+            if (!shop && (Window.Hiding != this || Address.Host(e.Source) != SiteHost)) return;
+            Dictionary<string, object> m;
+            try { m = Store.Read(e.WebMessageAsJson) as Dictionary<string, object>; } catch (Exception) { return; }
+            if (m == null || !m.ContainsKey("seek")) return;
+            var what = m["seek"] as string;
+            if (what == "install") { if (shop && m.ContainsKey("id")) Window.Install(m["id"] as string); return; }
+            if (Window.Hiding != this) return;
+            if (what == "done") { Window.Hiding = null; Window.Push(); return; }
+            var selector = m.ContainsKey("selector") ? m["selector"] as string : null;
+            if (string.IsNullOrWhiteSpace(selector) || selector.Length > 600 || selector.IndexOfAny(new[] { '{', '}', '<' }) >= 0) return;
+            List<Veil> list;
+            if (!App.Store.Hidden.TryGetValue(SiteHost, out list)) App.Store.Hidden[SiteHost] = list = new List<Veil>();
+            list.RemoveAll(v => v.selector == selector);
+            var label = (m.ContainsKey("label") ? m["label"] as string : null) ?? selector;
+            if (what == "hide") list.Add(new Veil { selector = selector, label = label.Length > 80 ? label.Substring(0, 80) : label });
+            if (list.Count == 0) App.Store.Hidden.Remove(SiteHost);
+            App.Store.Touch();
+            Wear();
+        }
+        async void Wear() { try { foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null).ToList()) { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); } } catch (Exception x) { App.Log(x); } }
+
+        public async void Go(string url)
+        {
+            try
+            {
+                Url = url; Loading = true;
+                await Ready();
+                if (Core == null) return;
+                Core.Navigate(url);
+            }
+            catch (ArgumentException) { Loading = false; Window.Toast("That address doesn't work"); }
+            catch (Exception x) { Loading = false; App.Log(x); }
+        }
+
+        /// Brings a sleeping page back where it was.
+        public async Task Wake() { var fresh = Page == null; await Ready(); if (fresh && Core != null && Url != "" && Url != "about:blank" && Core.Source == "about:blank") { own = true; Core.Navigate(Url); } }
+
+        /// The pages the engine has before this one, and after it.
+        async Task<List<string>[]> Trail()
+        {
+            var h = Store.Read(await Core.CallDevToolsProtocolMethodAsync("Page.getNavigationHistory", "{}")) as Dictionary<string, object>;
+            if (h == null) return new[] { new List<string>(), new List<string>() };
+            var at = Convert.ToInt32(h["currentIndex"]);
+            var urls = ((object[])h["entries"]).Select(x => (string)((Dictionary<string, object>)x)["url"]).ToList();
+            return new[] { urls.Take(at).Where(Address.IsWeb).ToList(), urls.Skip(at + 1).Where(Address.IsWeb).ToList() };
+        }
+
+        public async void Back()
+        {
+            try
+            {
+                if (Core == null) { if (Url == "") return; await Wake(); if (Core == null) return; }
+                if (along == null && Core.CanGoBack) { Core.GoBack(); return; }
+                if (back.Count == 0) { if (Opener != null && Window.Tabs.Contains(Opener)) { var o = Opener; Window.Close(this, true); Window.Show(o); } return; }
+                var here = along ?? Url; var after = along == null ? (await Trail())[1] : new List<string>();
+                if (Core == null || back.Count == 0) return;
+                ahead.InsertRange(0, new[] { here }.Concat(after));
+                var to = back[back.Count - 1]; back.RemoveAt(back.Count - 1);
+                along = to; own = true; Core.Navigate(to);
+            }
+            catch (Exception x) { App.Log(x); }
+        }
+        public async void Forward()
+        {
+            try
+            {
+                if (Core == null) { if (Url == "") return; await Wake(); if (Core == null) return; }
+                if (along == null && Core.CanGoForward) { Core.GoForward(); return; }
+                if (ahead.Count == 0) return;
+                var here = along ?? Url; var before = along == null ? (await Trail())[0] : new List<string>();
+                if (Core == null || ahead.Count == 0) return;
+                back.AddRange(before.Concat(new[] { here }));
+                var to = ahead[0]; ahead.RemoveAt(0);
+                along = to; own = true; Core.Navigate(to);
+            }
+            catch (Exception x) { App.Log(x); }
+        }
+        /// For a pin put down: it starts afresh from its own page.
+        public void Fresh() { back.Clear(); ahead.Clear(); }
+
+        /// The step before sleep: the page stays, whole, and stops running until it is looked at.
+        public async Task Rest()
+        {
+            try
+            {
+                if (Core == null || Core.IsSuspended || Window.Showing(this)) return;
+                var m = await Scripts.Look(Core);
+                // A page that may use the microphone or camera could be on a call.
+                if (m == null || Convert.ToBoolean(m["live"]) || Core == null || Window.Showing(this) || Page.IsVisible) return;
+                await Core.TrySuspendAsync(); // may decline, and is asked again next time round
+            }
+            catch (Exception x) { App.Log(x); }
+        }
+
+        /// Gives the page's memory back, keeping its address, its place and the way back.
+        public async Task<bool> Doze(bool asked)
+        {
+            if (Core == null || Private) return false;
+            try
+            {
+                if (Url == "about:blank") return false; // written by the page that opened it, and nowhere else
+                if (Core.IsSuspended) Core.Resume();
+                var m = await Scripts.Look(Core);
+                if (m == null || Core == null || !asked && (Window.Panes.Contains(this) || Convert.ToBoolean(m["typed"]) || Convert.ToBoolean(m["live"]))) return false;
+                var y = Convert.ToDouble(m["y"]);
+                if (along == null)
+                {
+                    var trail = await Trail();
+                    if (Core == null) return false;
+                    back.AddRange(trail[0]); ahead = trail[1].Concat(ahead).ToList();
+                }
+                Sleep();
+                wakeScroll = y;
+                return true;
+            }
+            catch (Exception x) { App.Log(x); return false; }
+        }
+
+        public void Sleep()
+        {
+            if (Window != null) Window.FullScreen(this, false);
+            var p = Page; var h = Host; along = null; own = false;
+            Page = null; Host = null; making = null; startScript = null;
+            Loading = false; Audible = false; Reading = false; wakeScroll = -1;
+            if (p != null && !Downloads.Keep(p)) try { p.Close(); } catch (Exception) { }
+            if (h != null) { h.Page = null; if (Window != null) Window.Controls.Remove(h); h.Dispose(); }
+        }
+    }
+}

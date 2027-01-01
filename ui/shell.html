@@ -1,0 +1,150 @@
+<!doctype html><meta charset="utf-8"><title>Seek</title><style>/*@base.css*/
+body{background:var(--frame,#f4f4f4);transition:background .18s}
+#bar{position:absolute;inset:0;app-region:drag}
+#bar button,#bar .row,#bar .pin,#bar .no{app-region:no-drag}
+#brim{position:absolute;left:0;right:0;top:0;height:18px;app-region:drag}.top #brim{display:none}
+#home{app-region:drag}#field,.tile{app-region:no-drag}
+#lights{display:flex;gap:8px;align-items:center}
+#lights button{width:12px;height:12px;border-radius:50%;display:grid;place-items:center;color:rgba(0,0,0,.55)}
+#lights svg{opacity:0;stroke-width:2.2}#lights:hover svg{opacity:1}
+#lights .c{background:#ff5f57}#lights .m{background:#febc2e}#lights .z{background:#28c840}
+body.back #lights:not(:hover) button{background:var(--f-live)}
+#helm{display:flex;gap:2px}
+.door{width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--f-muted);position:relative}
+.door:hover{background:var(--f-hover)}.door:disabled{opacity:.35;background:none}.door.on{color:var(--ink)}
+.row{display:flex;align-items:center;gap:9px;height:28px;padding:0 7px 0 11px;border-radius:8px;color:var(--f-muted);position:relative;min-width:0;font-weight:450}
+.row:hover{background:var(--f-hover)}.row.on{background:var(--f-wash);color:var(--ink)}
+.row .name{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.row .x{width:18px;height:18px;border-radius:5px;display:none;place-items:center;flex:none}.row:hover .x{display:grid}.row .x:hover{background:var(--f-wash)}
+.row .s{flex:none;display:grid;place-items:center;width:16px;height:16px;border-radius:4px}.row .s:hover{background:var(--f-wash)}
+.row.asleep .mark,.pin.asleep .mark{opacity:.55}
+.row.split::before{content:"";position:absolute;left:3px;top:7px;bottom:7px;width:2px;border-radius:2px;background:var(--f-faint)}
+.row.new{color:var(--f-faint);text-align:left}.row.new:hover{color:var(--f-muted)}
+.lift{opacity:.45}#bar.near{box-shadow:inset 0 0 0 2px var(--f-faint);border-radius:10px}
+.row.over::after{content:"";position:absolute;left:8px;right:8px;top:-2px;height:2px;border-radius:2px;background:var(--muted)}
+.pin{height:34px;border-radius:9px;background:var(--f-tile);display:grid;place-items:center;position:relative;color:var(--f-muted)}
+.pin:hover{background:var(--f-wash)}.pin.on{background:var(--f-live);color:var(--ink)}.pin.over{box-shadow:inset 2px 0 var(--muted)}
+.pin .letter{background:none;font-size:12.5px;font-weight:550}
+.ring{width:13px;height:13px;border:1.6px solid var(--f-faint);border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite;flex:none;margin:1px}
+@keyframes spin{to{transform:rotate(1turn)}}
+#foot{display:flex;align-items:center;gap:2px}
+#spaces{display:flex;align-items:center;gap:1px;min-width:0;overflow:hidden}
+.space{width:18px;height:26px;display:grid;place-items:center}.space i{width:7px;height:7px;border-radius:50%;background:var(--f-faint);transition:transform .15s}.space.on i{transform:scale(1.45)}.space:hover i{transform:scale(1.3)}
+#toast{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--f-muted);font-size:12px;padding:5px 11px;opacity:0;transition:opacity .2s;pointer-events:none}#toast.on{opacity:1}
+.count{position:absolute;right:-1px;top:0;font-size:9px;font-weight:600;color:var(--f-muted)}
+.gauge{position:absolute;left:5px;right:5px;bottom:2px;height:2px;border-radius:2px;background:var(--f-wash);overflow:hidden}.gauge i{display:block;height:100%;background:var(--ink)}
+/* the column */
+.side #bar{width:var(--w);padding:0 6px 6px;display:flex;flex-direction:column}
+.side #head{height:42px;display:flex;align-items:center;padding-left:8px;gap:16px;flex:none}.side #helm{margin-left:auto}
+.side #pins{display:grid;grid-template-columns:repeat(auto-fill,minmax(38px,1fr));gap:5px;margin-bottom:8px;flex:none}.side #pins:empty{display:none}
+.side #tabs{display:flex;flex-direction:column;gap:2px;overflow-y:auto;overflow-x:hidden;flex:0 1 auto;scrollbar-width:none}
+.side #tabs .row{flex:none}.side #rest{flex:1;min-height:20px}.side #playing{display:flex;flex-direction:column;gap:2px;margin-bottom:4px}
+.side #new{margin-top:2px;flex:none}
+#grip{position:absolute;right:-5px;top:0;bottom:0;width:8px;cursor:ew-resize;app-region:no-drag;z-index:2}
+#grip::after{content:"";position:absolute;left:2px;top:50%;width:4px;height:28px;margin-top:-14px;border-radius:4px;background:var(--f-faint);opacity:0;transition:.15s}#grip:hover::after{opacity:1;height:40px;margin-top:-20px}
+.top #grip,.fold #grip{display:none}
+/* folded to its icons */
+.side.fold #helm,.side.fold .name,.side.fold .x,.side.fold .row .s,.side.fold #toast{display:none!important}
+.side.fold #head{padding-left:5px;justify-content:center;padding:0}.side.fold #pins{grid-template-columns:1fr}
+.side.fold .row{padding:0;justify-content:center;height:34px}.side.fold #foot{flex-direction:column}.side.fold #spaces{flex-direction:column}.side.fold .space{height:16px}
+/* the row across the top */
+.top #bar{height:44px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px}
+.top #head{display:flex;align-items:center;gap:12px;flex:none}
+.top #pins{display:flex;gap:3px;flex:none}.top .pin{width:30px;height:28px;border-radius:8px}
+.top #tabs{display:flex;gap:2px;min-width:0;overflow:hidden;flex:0 1 auto}.top #tabs .row{width:186px;flex:0 1 186px;min-width:36px}
+.top #new{flex:none;width:30px;padding:0;justify-content:center}.top #new .name,.top #playing{display:none}.top #rest{flex:1;min-width:40px;align-self:stretch}
+.top.fold #bar{height:18px}.top.fold #bar>*{display:none}
+/* where a page isn't */
+.pane{position:absolute;border-radius:8px}
+.pane.blank{background:var(--ground);display:grid;place-items:center}
+.pane.ring1{box-shadow:0 0 0 2px var(--f-faint)}
+.hold{position:absolute;width:8px;cursor:ew-resize;z-index:3}.hold::after{content:"";position:absolute;left:2px;top:50%;width:4px;height:28px;margin-top:-14px;border-radius:4px;background:var(--f-faint)}.hold:hover::after{background:var(--muted)}
+#home{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20px 20px 9vh;gap:22px}
+#field{width:min(560px,100%);border:1px solid var(--hairline);border-radius:14px;background:var(--ground);box-shadow:0 8px 24px rgba(0,0,0,.06);position:relative}
+#field .rows{max-height:45vh;overflow:auto}
+#tiles{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;max-width:560px}
+.tile{width:84px;padding:12px 6px 9px;border-radius:11px;display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--muted);font-size:11.5px}.tile:hover{background:var(--hover);color:var(--ink)}
+.tile span.t{width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;text-align:center}.tile .mark,.tile .letter{width:22px;height:22px;border-radius:6px;font-size:12px}
+#shy{color:var(--muted);font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation-duration:2s!important}}
+</style><body class="side"><div id="brim"></div>
+<div id="bar"><div id="head"><div id="lights" class="no"></div><div id="helm"></div></div><div id="pins"></div><div id="tabs"></div><button id="new" class="row new"></button><div id="rest"></div><div id="playing"></div><div id="toast" role="status"></div><div id="foot"></div><div id="grip"></div></div>
+<div id="panes"></div><div id="home"><div id="field"></div><div id="tiles"></div><div id="shy"></div></div>
+<script>/*@omni.js*/
+const $=id=>document.getElementById(id);let S=null;
+const door=(name,label,run)=>{const b=el('button','door',icon(name));b.title=label;b.setAttribute('aria-label',label);b.onclick=run;return b};
+let pressed=0;addEventListener('pointerdown',()=>{pressed=performance.now();say({a:'down'})},true);const held=()=>Math.round(performance.now()-pressed);
+const doit=id=>()=>say({a:'do',id}),show=id=>()=>say({a:'do',id,held:held()});
+for(const[c,l,i,g]of[['c','Close','close','close'],['m','Minimize','min','m'],['z','Maximize','max','plus']]){const b=el('button',c);b.setAttribute('aria-label',T(l));if(g==='m'){const s=icon('plus',10);s.innerHTML='<path d="M3 8h10"/>';b.append(s)}else b.append(icon(g,10));b.onclick=()=>say({a:'window',id:i});$('lights').append(b)}
+const back=door('back',T('Back'),doit('back')),fwd=door('forward',T('Forward'),doit('forward')),rel=door('reload',T('Reload'),()=>say({a:'do',id:S.loading?'stop':'reload'})),going=icon('stop'),still=rel.firstChild;$('helm').append(back,fwd,rel);
+$('new').append(icon('plus',15),el('span','name',T('New tab')));$('new').onclick=doit('newTab');
+const more=door('sliders',T('Menu'),e=>{const r=more.getBoundingClientRect();say({a:'menu',x:r.left,y:S.mode==='side'?r.top-6:r.bottom+6,above:S.mode==='side',held:held()})});
+const site=door('shield',T('About this site'),show('site')),num=el('span','count');site.append(num);
+const bm=door('bookmark',T('Bookmarks'),show('bookmarks')),dl=door('down',T('Downloads'),show('downloads')),gauge=el('div','gauge',el('i'));dl.append(gauge);
+const ext=door('puzzle',T('Extensions'),show('extensions')),spaces=el('div');spaces.id='spaces';const gap=el('div');gap.style.flex='1';
+$('foot').append(more,site,bm,dl,ext,gap,spaces);
+const omni=new Omni($('field'),{escape(){if(omni.input.value){omni.reset('');omni.ask()}}});
+
+/* Rows are kept and changed in place, so nothing flickers under the pointer. */
+function rows(box,list,make,dress){const had=new Map([...box.children].map(c=>[c.dataset.id,c]));list.forEach((t,i)=>{let r=had.get(t.id);if(!r){r=make(t);r.dataset.id=t.id}had.delete(t.id);if(box.children[i]!==r)box.insertBefore(r,box.children[i]||null);r.t=t;const k=JSON.stringify(t)+look.glyph+(look.icons[t.host]||'').length;if(r.k!==k){r.k=k;dress(r,t)}});had.forEach(r=>r.remove())}
+function common(r,pinned){
+  lift(r,pinned);r.onclick=e=>{if(e.target.closest('.x,.s'))return;say({a:'show',id:r.t.id})};
+  r.onauxclick=e=>{if(e.button===1)say({a:'close',id:r.t.id})};
+  r.oncontextmenu=e=>{e.preventDefault();say({a:'menu',what:'tab',id:r.t.id,x:e.clientX,y:e.clientY})};
+  return r}
+/* Press and pull. Past the few pixels a click may wander, far(e) says what it has become; the click that would follow is swallowed. */
+function tug(e,begin,move,end){if(e.button||!e.isPrimary)return;const x=e.clientX,y=e.clientY;let on=false;
+  const go=e=>{if(!on){if(Math.hypot(e.clientX-x,e.clientY-y)<6)return;on=true;try{document.body.setPointerCapture(e.pointerId)}catch{}
+      const eat=e=>{e.stopPropagation();e.preventDefault()};addEventListener('click',eat,true);tug.free=()=>setTimeout(()=>removeEventListener('click',eat,true));if(begin(e)===false)return stop()}move(e)},
+    stop=()=>{removeEventListener('pointermove',go);removeEventListener('pointerup',up);removeEventListener('pointercancel',off);removeEventListener('blur',off);if(on){tug.free();end(null)}},off=()=>stop(),
+    up=e=>{const was=on;if(was){on=false;end(e);tug.free()}stop()};tug.stop=stop;
+  addEventListener('pointermove',go);addEventListener('pointerup',up);addEventListener('pointercancel',off);addEventListener('blur',off)}
+let over=null;const mark2=r=>{if(over!==r){over?.classList.remove('over');over=r;r?.classList.add('over')}};
+const spot=(x,y)=>document.elementFromPoint(x,y)?.closest('#tabs .row,#pins .pin,#pins,#tabs,#rest,#new');
+function put(id,x,y){const s=spot(x,y);if(!s)return;const r=s.matches('.row,.pin')&&s.id!=='new'?s:null;if(r?.t.id===id)return;say({a:'move',id,before:r?r.t.id:'',pinned:!!s.closest('#pins')})}
+/* A tab: along the others to put it elsewhere, and off the column to give it a window of its own. */
+function lift(r,pinned){r.addEventListener('pointerdown',e=>{if(e.target.closest('.x,.s'))return;const b=r.getBoundingClientRect(),dx=e.clientX-b.left,dy=e.clientY-b.top,id=r.t.id;let roll=0,by=0;
+  const gone=e=>{const c=$('bar').getBoundingClientRect(),m=32;return e.clientX<-m||e.clientY<-m||e.clientX>(S.mode==='side'?c.right+m:innerWidth+m)||e.clientY>(S.mode==='side'?innerHeight+m:c.bottom+m)};
+  tug(e,()=>{if(S.alone&&!pinned){say({a:'tear',id,dx,dy});return false}r.classList.add('lift');roll=setInterval(()=>{if(by)$('tabs').scrollBy(S.mode==='side'?{top:by}:{left:by})},16)},
+    e=>{if(!pinned&&gone(e)){say({a:'tear',id,dx,dy});return tug.stop()}const s=spot(e.clientX,e.clientY);mark2(s&&s!==r&&s.matches('.row,.pin')&&s.id!=='new'?s:null);
+      const t=$('tabs').getBoundingClientRect(),[p,lo,hi]=S.mode==='side'?[e.clientY,t.top,t.bottom]:[e.clientX,t.left,t.right];by=p<lo+14?-7:p>hi-14?7:0},
+    e=>{clearInterval(roll);mark2(null);r.classList.remove('lift');if(e)put(id,e.clientX,e.clientY)})})}
+/* Everything else in the column holds the window, the buttons too once they are pulled and not clicked. */
+$('bar').addEventListener('pointerdown',e=>{if(e.target.closest('#tabs .row,#pins .pin,#grip'))return;tug(e,()=>{say({a:'drag'});return false},()=>{},()=>{})});
+const makeTab=()=>common(el('div','row'),false),makePin=()=>common(el('div','pin'),true);
+function glyph(t){return t.loading?el('span','ring'):t.priv?icon('mask',15):t.blank?icon('globe',15):mark(t.host,t.label)}
+function dressTab(r,t){r.className='row'+(t.active?' on':'')+(t.asleep?' asleep':'')+(t.split?' split':'');r.title=t.label;r.setAttribute('role','tab');r.setAttribute('aria-selected',t.active);
+  const x=el('button','x',icon('close',12));x.setAttribute('aria-label',T('Close tab'));x.onclick=()=>say({a:'close',id:t.id});
+  let s=null;if(t.audible||t.muted){s=el('button','s',icon(t.muted?'mute':'sound',14));s.setAttribute('aria-label',T(t.muted?'Unmute':'Mute'));s.onclick=()=>say({a:'mute',id:t.id})}
+  r.replaceChildren(glyph(t),el('span','name',t.label),...(s?[s]:[]),x)}
+function dressPin(r,t){r.className='pin'+(t.active?' on':'')+(t.asleep?' asleep':'');r.title=t.label;r.replaceChildren(t.loading?el('span','ring'):mark(t.host,t.label))}
+function dressPlay(r,t){r.className='row';r.title=t.label;const p=el('button','s',icon('pause',14)),m=el('button','s',icon(t.muted?'mute':'sound',14));p.setAttribute('aria-label',T('Pause'));m.setAttribute('aria-label',T(t.muted?'Unmute':'Mute'));p.onclick=()=>say({a:'pause',id:t.id});m.onclick=()=>say({a:'mute',id:t.id});r.replaceChildren(mark(t.host,t.label),el('span','name',t.label),p,m)}
+function makePlay(){const r=el('div','row');r.onclick=e=>{if(!e.target.closest('.s'))say({a:'show',id:r.t.id})};return r}
+
+let toastTimer,wasBlank=null;
+function state(s){S=s;Object.assign(look.icons,s.icons);document.documentElement.classList.toggle('dark',s.dark);document.body.style.setProperty('--frame',s.frame);document.body.style.setProperty('--w',(s.fold?72:s.width)+'px');
+  document.body.className=s.mode+(s.fold?' fold':'')+(s.front?'':' back');look.glyph=s.glyph;
+  rows($('pins'),s.pins,makePin,dressPin);rows($('tabs'),s.tabs,makeTab,dressTab);rows($('playing'),s.playing,makePlay,dressPlay);
+  $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(rel.firstChild!==(s.loading?going:still)){rel.replaceChildren(s.loading?going:still);rel.setAttribute('aria-label',T(s.loading?'Stop':'Reload'))}
+  const tip=(b,l,k)=>{const t=T(l)+(k?'   '+k:'');if(b.title!==t)b.title=t};tip(rel,s.loading?'Stop':'Reload',s.loading?'Esc':s.keys.reload);tip(back,'Back',s.keys.back);tip(fwd,'Forward',s.keys.forward);tip($('new'),'New tab',s.keys.newTab);tip(dl,'Downloads',s.keys.downloads);
+  back.disabled=!s.back;fwd.disabled=!s.forward;site.disabled=!s.web;num.textContent=s.blocked&&!s.paused?(s.blocked>99?'99+':s.blocked):'';site.style.opacity=s.paused?'.4':'';bm.classList.toggle('on',s.marked);
+  gauge.hidden=s.loot==null;if(s.loot!=null)gauge.firstChild.style.width=s.loot*100+'%';dl.style.display=s.lootAny?'':'none';ext.style.display=s.exts?'':'none';
+  spaces.replaceChildren(...(s.spaces.length>1?s.spaces:[]).map(p=>{const b=el('button','space'+(p.id===s.space?' on':''),el('i'));b.title=p.name;b.setAttribute('aria-label','Space '+p.name);if(p.color)b.firstChild.style.background=p.color;b.onclick=()=>say({a:'space',id:p.id});b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();say({a:'menu',what:'space',id:p.id,x:e.clientX,y:e.clientY})};return b}));
+  const many=s.panes.length>1;$('panes').replaceChildren(...s.panes.flatMap((p,i)=>{const d=el('div','pane'+(p.blank?' blank':'')+(many&&p.on?' ring1':''));d.style.cssText=`left:${p.x}px;top:${s.card.y}px;width:${p.w}px;height:${s.card.h}px`;if(p.blank&&!p.on)d.onclick=()=>say({a:'show',id:p.id});const out=[d];
+    if(i+1<s.panes.length){const h=el('div','hold');h.style.cssText=`left:${p.x+p.w}px;top:${s.card.y}px;height:${s.card.h}px`;h.onpointerdown=e=>pull(e,x=>say({a:'share',i,x:x-4}));out.push(h)}return out}));
+  const on=s.panes.find(p=>p.on),h=$('home');h.style.display=s.blank?'':'none';
+  if(s.blank&&on){h.style.left=on.x+'px';h.style.width=on.w+'px';h.style.top=s.card.y+'px';h.style.height=s.card.h+'px';
+    $('tiles').replaceChildren(...(s.home||[]).map(b=>{const t=el('button','tile',mark(b.host,b.title),el('span','t',b.title||b.host));t.title=b.url;t.onclick=()=>say({a:'go',kind:'url',value:b.url});return t}));$('shy').textContent=s.priv?T('A private tab. Nothing here is kept once it closes.'):'';
+    if(wasBlank!==s.active){omni.reset('');omni.ask();omni.input.focus()}}
+  wasBlank=s.blank?s.active:null;
+  const t=$('toast');if(s.toast){t.textContent=s.toast;t.classList.add('on');clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove('on'),2600)}}
+/* Dragging an edge redraws the edge itself, so the window is what listens. */
+function pull(e,move){if(e.button)return;e.preventDefault();let wait=0;const m=e=>{if(wait)return;wait=requestAnimationFrame(()=>{wait=0;move(e.clientX)})},u=()=>{removeEventListener('pointermove',m);removeEventListener('pointerup',u)};document.body.setPointerCapture?.(e.pointerId);addEventListener('pointermove',m);addEventListener('pointerup',u)}
+$('grip').onpointerdown=e=>pull(e,x=>say({a:'width',w:x+5}));
+$('tabs').addEventListener('wheel',e=>{if(S.mode==='top')$('tabs').scrollLeft+=e.deltaY||e.deltaX},{passive:true});
+$('rest').oncontextmenu=e=>{e.preventDefault();say({a:'menu',what:'space',id:S.space,x:e.clientX,y:e.clientY})};
+chrome.webview.addEventListener('message',({data:m})=>{if(m.t!=='state'&&m.icons)Object.assign(look.icons,m.icons);if(m.t==='state')state(m);else if(m.t==='panel'){const w=open('about:blank'),put=()=>{if(!w||w.closed)return;if(!w.chrome?.webview){setTimeout(put,8);return}w.document.write(m.html);w.document.close()};put()}else if(m.t==='icon'){look.icons[m.host]=m.data;if(S)state(S)}else if(m.t==='near'){$('bar').classList.toggle('near',!!m.on);const s=m.on&&spot(m.X,m.Y);mark2(s&&s.matches('.row,.pin')&&s.id!=='new'?s:null)}else if(m.t==='land')put(m.id,m.X,m.Y);else if(m.t==='field'){omni.input.focus();omni.input.select()}else if(m.t==='answers')omni.answers(m)});
+addEventListener('contextmenu',e=>{if(e.target.tagName!=='INPUT')e.preventDefault()});
+say({a:'ready'});
+</script>
