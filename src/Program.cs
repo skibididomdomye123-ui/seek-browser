@@ -364,6 +364,10 @@ namespace Seek
             SetProcessWorkingSetSize(h, (IntPtr)(-1), (IntPtr)(-1));
             CloseHandle(h);
         }
+        [StructLayout(LayoutKind.Sequential)] struct TOUCH { public uint size, at; }
+        [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref TOUCH t);
+        /// For how long neither the mouse nor the keyboard has been touched, in any app.
+        public static double Idle { get { var t = new TOUCH { size = 8 }; return GetLastInputInfo(ref t) ? unchecked((uint)Environment.TickCount - t.at) : 0; } }
         [DllImport("user32.dll")] public static extern bool ReleaseCapture();
         [DllImport("user32.dll", EntryPoint = "PostMessageW")] public static extern bool PostMessage(IntPtr h, int m, IntPtr w, IntPtr l);
         [DllImport("user32.dll")] public static extern IntPtr GetWindow(IntPtr h, uint which);

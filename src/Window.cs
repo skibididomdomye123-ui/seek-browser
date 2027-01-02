@@ -513,12 +513,21 @@ namespace Seek
                 string test = Environment.GetEnvironmentVariable("SEEK_SLEEP_SECONDS"), testRest = Environment.GetEnvironmentVariable("SEEK_REST_SECONDS");
                 var wait = test != null ? double.Parse(test) * 1000 : (App.Store.Prefs.pace == "sooner" ? 2 : App.Store.Prefs.pace == "later" ? 30 : 5) * 60000.0;
                 var rest = testRest != null ? double.Parse(testRest) * 1000 : 45000.0;
+                var still = double.Parse(Environment.GetEnvironmentVariable("SEEK_IDLE_SECONDS") ?? "20") * 1000;
                 if (Native.MemoryShort) wait = Math.Min(wait, 60000);
                 var many = Loaded - Room;
                 foreach (var t in Tabs.OrderBy(t => t.Seen).ToList())
                 {
-                    if (Showing(t)) { t.Seen = Store.Now; t.Light = t.Seen; continue; }
+                    if (Showing(t))
+                    {
+                        t.Seen = Store.Now; t.Light = t.Seen;
+                        // Once for each page that comes in, when nobody has touched anything for a while and nothing plays.
+                        if (t.Core != null && !t.Loading && !t.Audible && !t.Floating && t.Swept < t.Landed && t.Seen - t.Landed > 10000 && Native.Idle > still) t.Sweep();
+                        continue;
+                    }
                     if (t.Page == null || t.Audible || t.Floating || t.Loading || t.Fetching > 0) continue;
+                    // Just left. Pages of one site run together, so not beside one that is being looked at.
+                    if (t.Swept < t.Seen && Store.Now - t.Seen > 2000 && !App.Windows.Any(w => w.Tabs.Any(o => o.Core != null && w.Showing(o) && Address.Site(o.SiteHost) == Address.Site(t.SiteHost)))) { t.Sweep(); t.Light = 0; } // which stirs all of it: handed back as soon as may be
                     if (t.Pinned && t.SpaceId == SpaceId || App.Store.Awake.Contains(t.SiteHost)) continue;
                     var away = Store.Now - t.Seen;
                     if (away >= (many > Room ? Math.Min(wait, 30000) : many > 0 ? Math.Min(wait, 2 * 60000) : wait) && !t.Private && !Panes.Contains(t) && Store.Now - t.Stayed > 60000 && await t.Doze(false)) { many--; Push(); }

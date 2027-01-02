@@ -54,7 +54,7 @@ namespace Seek
         public Window Window;
         public string Nav = "", Url = "", Title = "", Name, SpaceId, Home;
         public bool Pinned, Private, Loading, Audible, Reading, Floating, Muted;
-        int step; public double Seen = Store.Now; public double Light, Stayed; // when it last handed back its memory, and when it was last found unfit for sleep
+        int step; public double Seen = Store.Now; public double Light, Stayed, Began, Landed, Swept; // when it last handed back its memory, and when it was last found unfit for sleep
         public int Blocked, Fetching;
         public List<Tab> Split;
         public Tab Opener;
@@ -192,7 +192,7 @@ namespace Seek
 
         void Starting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
-            Loading = true; Blocked = 0;
+            Loading = true; Blocked = 0; Began = Store.Now;
             // A headline followed from reading mode opens in it too.
             if (!e.IsRedirected) readOn = Reading && e.IsUserInitiated && Address.Site(Address.Host(e.Uri)) == Address.Site(SiteHost);
             Reading = false; Nav = e.Uri;
@@ -244,7 +244,7 @@ namespace Seek
 
         async void Completed(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            Loading = false; Nav = Url; Stayed = 0; Ease.Stir();
+            Loading = false; Nav = Url; Stayed = 0; Landed = Store.Now; Ease.Stir();
             // Under load the word of a new title can come before the page it belongs to is counted as here.
             if (Core != null && Core.DocumentTitle != "") Title = Core.DocumentTitle;
             try
@@ -417,6 +417,16 @@ namespace Seek
         }
         /// For a pin put down: it starts afresh from its own page.
         public void Fresh() { back.Clear(); ahead.Clear(); }
+
+        /// Has the page's scripts clear away what they have finished with, which they would otherwise leave until they needed
+        /// the room. The page stands still for it, a tenth of a second for a big one, so only when that can't be noticed.
+        /// Nobody waits for the answer: a page that hangs never gives one.
+        public async void Sweep()
+        {
+            Swept = Store.Now;
+            try { if (Core != null && !Core.IsSuspended) await Core.CallDevToolsProtocolMethodAsync("HeapProfiler.collectGarbage", "{}"); }
+            catch (Exception x) { App.Log(x); } // closed in between
+        }
 
         /// The step before sleep: the page stays, whole, and stops running until it is looked at.
         public async Task Rest()

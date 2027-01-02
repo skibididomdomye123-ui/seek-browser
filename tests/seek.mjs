@@ -18,7 +18,8 @@ export function serve(pages) {
 class Page {
   constructor(t) { this.t = t; this.n = 0; this.wait = new Map; }
   open() { return new Promise((ok, no) => { this.s = new WebSocket(this.t.webSocketDebuggerUrl); this.s.onopen = () => ok(this); this.s.onerror = no; this.s.onclose = () => { for (const [, no] of this.wait.values()) no(Error('closed')); this.wait.clear(); }; this.s.onmessage = m => { m = JSON.parse(m.data); const w = this.wait.get(m.id); if (w) { this.wait.delete(m.id); m.error ? w[1](Error(m.error.message)) : w[0](m.result); } }; }); }
-  async ev(expression) { const r = await new Promise((ok, no) => { const id = ++this.n; this.wait.set(id, [ok, no]); this.s.send(JSON.stringify({ id, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true, userGesture: true } })); }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; }
+  send(method, params = {}) { return new Promise((ok, no) => { const id = ++this.n; this.wait.set(id, [ok, no]); this.s.send(JSON.stringify({ id, method, params })); }); }
+  async ev(expression) { const r = await this.send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true, userGesture: true }); if (r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text); return r.result.value; }
 }
 
 export class Seek {

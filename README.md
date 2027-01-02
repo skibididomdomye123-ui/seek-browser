@@ -65,7 +65,7 @@ Closing a tab, or Seek, asks first only when the page says that something you wr
 
 An empty tab costs nothing. A page you leave hands back what it isn't using after a few seconds and stops running after 45; after five minutes, or two when many are loaded, it sleeps and is loaded again when you return. Settings → Tabs has how soon, and how many pages are kept loaded. "Keep this site awake", in a tab's menu, leaves a site out of all this.
 
-Seek and its engine also hand back to Windows what starting up and loading leave behind. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 88 MB to about 45 MB within 30 seconds. What the engine has reserved (commit) hardly changes. It goes a little at a time, oldest first, and stops at what is being used, so that nothing stutters and the figure stays steady. The ad lists are read by a second Seek that lives for a few seconds, and what it took goes with it. A page's scripts get less room for scraps, and what it loaded isn't kept in memory once nothing shows it. *Free Memory Now* does the same at once.
+Seek and its engine also hand back to Windows what starting up and loading leave behind. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 88 MB to about 45 MB within 30 seconds. What the engine has reserved (commit) hardly changes. It goes a little at a time, oldest first, and stops at what is being used, so that nothing stutters and the figure stays steady. The ad lists are read by a second Seek that lives for a few seconds, and what it took goes with it. A page's scripts get less room for scraps, and clear them away within seconds of your leaving the page, or once it is in and nobody has touched anything for a while. What it loaded isn't kept in memory once nothing shows it. *Free Memory Now* does the same at once.
 
 Everything Seek keeps is in `%LOCALAPPDATA%\Seek Browser` (`%LOCALAPPDATA%\Seek` if you began with an early version). Delete that folder and it is as new.
 
@@ -97,7 +97,7 @@ Settings → About → Check for updates asks GitHub, and only when you press it
 
 ## Testing
 
-`node tests/find.mjs`, `node tests/keys.mjs`, `node tests/pause.mjs` and `node tests/save.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
+`node tests/find.mjs`, `node tests/keys.mjs`, `node tests/memory.mjs`, `node tests/pause.mjs` and `node tests/save.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
 
 ## Licence
 

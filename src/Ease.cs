@@ -30,8 +30,8 @@ namespace Seek
         {
             if (App.Env == null || App.Quitting) return;
             var now = Store.Now;
-            // Never under a download or a page on its way: it would be seen.
-            if (Downloads.Busy > 0 || Extensions.Doing != null || App.Windows.Any(w => w.Tabs.Any(t => t.Loading && now - t.Seen < 30000))) return;
+            // Never under a download or a page on its way: it would be seen. But some pages never say they have arrived.
+            if (Downloads.Busy > 0 || Extensions.Doing != null || App.Windows.Any(w => w.Tabs.Any(t => t.Loading && now - t.Seen < 30000 && now - t.Began < 15000))) return;
             if (now - stirred < 6000) return;
             // A little at a time, down to what is being used and no further. Taking everything at once shows a very
             // small number for a moment, and then all of it coming back. Only with Windows short of memory is it worth that.
