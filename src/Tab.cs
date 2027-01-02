@@ -135,7 +135,7 @@ namespace Seek
                 if (!Private && !e.IsNewDocument) App.Store.Visited(Url, core.DocumentTitle, true);
                 Window.Push();
             };
-            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.Push(); Tidy(); };
+            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.FoundGone(this); Window.Push(); Tidy(); };
             core.DocumentTitleChanged += (s, e) =>
             {
                 if (!mine()) return;
@@ -229,7 +229,7 @@ namespace Seek
         /// so it is on before a page has drawn anything, however fast the page comes.
         async Task Wardrobe()
         {
-            var id = await Core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Wear() + Scripts.Shop);
+            var id = await Core.AddScriptToExecuteOnDocumentCreatedAsync(Scripts.Wear() + Scripts.Shop + Scripts.Keep);
             var old = startScript; startScript = id;
             if (old != null && Core != null) Core.RemoveScriptToExecuteOnDocumentCreated(old);
         }
@@ -321,10 +321,11 @@ namespace Seek
             finally { later.Complete(); }
         }
 
-        /// A page can only speak while you are picking something to hide on it, and only about itself; the Web Store also when you press its button;
+        /// A page can say whether it took a Ctrl+S just pressed. Otherwise it can only speak while you are picking something to hide on it, and only about itself; the Web Store also when you press its button;
         /// and in reading mode, about how you like to read.
         void Said(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
+            if (e.WebMessageAsJson == "\"seek:save\"" || e.WebMessageAsJson == "\"seek:kept\"") { Window.Offered(this, e.WebMessageAsJson == "\"seek:kept\""); return; }
             var shop = e.Source.StartsWith("https://chromewebstore.google.com/");
             if (!shop && (Window.Hiding != this && !Reading || Address.Host(e.Source) != SiteHost)) return;
             Dictionary<string, object> m;

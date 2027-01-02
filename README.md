@@ -27,10 +27,13 @@ Tabs on the side or on top, spaces, split view, reading mode, floating video, ad
 | | |
 |---|---|
 | `Ctrl+L` address · `Ctrl+T` new tab · `Ctrl+W` close · `Ctrl+Shift+T` reopen | `Ctrl+K` search tabs · `Ctrl+Tab` last used · `Ctrl+1`–`9` jump |
-| `Ctrl+S` fold the sidebar · `Ctrl+Shift+S` tabs on the side or on top | `Ctrl+Alt+N` split view · `Alt+1`–`9` spaces |
+| `Ctrl+D` bookmark · `Ctrl+S` save the page · `Ctrl+Shift+K` duplicate the tab | `Ctrl+P` print · `Ctrl+G` find next |
+| `Ctrl+Alt+S` fold the sidebar · `Ctrl+Shift+S` tabs on the side or on top | `Ctrl+Alt+N` split view · `Alt+1`–`9` spaces |
 | `Ctrl+Shift+R` reading mode · `Ctrl+Shift+H` hide something for good | `Ctrl+Shift+P` float the video · `Ctrl+Shift+D` darken a site |
 | `Ctrl+F` find · `Ctrl+Y` history · `Ctrl+Shift+J` downloads | `Ctrl+Shift+N` private tab · `Ctrl+,` settings |
 | `F11` full screen · `Esc` stop loading | `Shift+Esc` memory, tab by tab |
+
+Up to 1.07, `Ctrl+D` duplicated the tab and `Ctrl+S` folded the sidebar; they now do what they do in other Windows browsers. A page that saves by itself, an online editor for one, gets `Ctrl+S` first. While finding, `Enter` and `↓` go to the next match, `Shift+Enter` and `↑` to the one before.
 
 Every shortcut can be changed in Settings → Keyboard. Type `>` in the address field for every command, among them Close Empty Tabs, Close Duplicate Tabs, Sort Tabs by Site, Bookmark All Tabs and Recently Closed.
 
@@ -70,6 +73,10 @@ The foot of the column shows what Seek and its engine use together, memory and p
 
 Settings, the menu and finding on a page are drawn by Seek itself, without the engine. Settings is a window of its own: it stays beside the page while you read. Web pages, the column, the address box and the lists still run on WebView2.
 
+## PDFs
+
+PDFs open in the viewer that comes with WebView2. Its Contents button lists the chapters when the file has an outline, with page thumbnails one button away. When the file has none, the same panel shows the thumbnails, still under the heading "Table of Contents". That heading is Microsoft's, and Seek can't change it.
+
 ## Blocking ads
 
 The engine stops ads and trackers by itself, from Seek's own short list and from [EasyList and EasyPrivacy](https://easylist.to/). Seek fetches those two from easylist.to a few seconds after it first opens and again every four days, while blocking is on; nothing about you goes with the request. They are their authors' work (GPLv3 or CC BY-SA 3.0) and are not part of this repository. Private tabs, where the engine runs no extensions, use the short list only. What the lists hide on one site only is hidden there too, and where they leave something alone, so does Seek.
@@ -83,6 +90,10 @@ Settings → About → Check for updates asks GitHub, and only when you press it
 ## Building
 
 `powershell -ExecutionPolicy Bypass -File build.ps1 -Setup` makes `dist\` and `SeekBrowser-Setup.exe`. It fetches Microsoft's compiler and WebView2 library from nuget.org; nothing is installed.
+
+## Testing
+
+`node tests/find.mjs`, `node tests/keys.mjs` and `node tests/pause.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
 
 ## Licence
 

@@ -7,5 +7,5 @@ using System.Reflection;
 
 namespace Seek
 {
-    static class Release { public const string Number = "1.0.7", Name = "1.07"; }
+    static class Release { public const string Number = "1.0.8", Name = "1.08"; }
 }

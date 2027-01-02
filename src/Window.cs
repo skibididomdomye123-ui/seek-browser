@@ -161,6 +161,7 @@ namespace Seek
             if (was != tab && was != null && was.Core != null && (tab.Split == null || !tab.Split.Contains(was)) && App.Store.Prefs.autoFloat && was.Audible)
                 FloatQuietly(was, true);
             if (full != null && full != tab) { if (whole && tab.Url != "") full = tab; else FullScreen(full, false); }
+            if (was != tab) EndFind();
             Active = tab; SpaceId = tab.SpaceId; last[SpaceId] = tab;
             if (cycle == null) { recent.Remove(tab); recent.Insert(0, tab); }
             tab.Seen = Store.Now; tab.Stayed = 0; Ease.Stir();
@@ -353,6 +354,7 @@ namespace Seek
             // Just after one comes up, the page can still be saying it had the focus before.
             if (Over != null && Over.Visible && !Over.Fresh) Over.Shut();
             if (tab == Active || Active == null || Active.Split == null || !Active.Split.Contains(tab)) return;
+            EndFind();
             Active = tab; last[SpaceId] = tab; recent.Remove(tab); recent.Insert(0, tab); Push();
         }
 

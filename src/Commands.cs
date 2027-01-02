@@ -40,7 +40,7 @@ namespace Seek
             new Command("freeMemory", "Free Memory Now", null, w => w.FreeMemory()),
             new Command("next", "Next Tab", "Ctrl+Shift+]", w => w.Step(1)),
             new Command("previous", "Previous Tab", "Ctrl+Shift+[", w => w.Step(-1)),
-            new Command("fold", "Fold the Sidebar", "Ctrl+S", w => w.Set("fold", !App.Store.Prefs.fold)),
+            new Command("fold", "Fold the Sidebar", "Ctrl+Alt+S", w => w.Set("fold", !App.Store.Prefs.fold)),
             new Command("sidebar", "Tabs on the Side or on Top", "Ctrl+Shift+S", w => w.Set("sidebar", !App.Store.Prefs.sidebar)),
             new Command("split", "Split Current Page", "Ctrl+Alt+N", w => w.ToggleSplit()),
             new Command("addPane", "Add Page to Split View", null, w => w.SplitWith(null)),
@@ -56,7 +56,7 @@ namespace Seek
             new Command("find", "Find on Page", "Ctrl+F", w => w.Panels("find")),
             new Command("findNext", "Find Next", "Ctrl+G", w => w.Find(null, 1)),
             new Command("findPrevious", "Find Previous", "Ctrl+Shift+G", w => w.Find(null, -1)),
-            new Command("duplicate", "Duplicate Tab", "Ctrl+D", w => { if (w.Active.Url != "") { var t = w.Add(new Tab { Url = w.Active.Url, Title = w.Active.Title, Private = w.Active.Private }, w.Active); w.Show(t); } }),
+            new Command("duplicate", "Duplicate Tab", "Ctrl+Shift+K", w => { if (w.Active.Url != "") { var t = w.Add(new Tab { Url = w.Active.Url, Title = w.Active.Title, Private = w.Active.Private }, w.Active); w.Show(t); } }),
             new Command("copy", "Copy Address", "Ctrl+Shift+C", w => w.Copy(w.Active.Url)),
             new Command("copyClean", "Copy Address Without Tracking", null, w => w.Copy(Window.Clean(w.Active.Url))),
             new Command("translate", "Translate Page", "Ctrl+Alt+T", w => w.Translate()),
@@ -65,7 +65,7 @@ namespace Seek
             new Command("mute", "Mute Tab", "Ctrl+Shift+M", w => w.Mute(w.Active)),
             new Command("pin", "Pin or Unpin Tab", null, w => w.Pin(w.Active, !w.Active.Pinned)),
             new Command("sleep", "Put Tab to Sleep", null, w => w.SleepNow(w.Active)),
-            new Command("bookmark", "Bookmark This Page", "Ctrl+Shift+B", w => w.Bookmark(w.Active)),
+            new Command("bookmark", "Bookmark This Page", "Ctrl+D", w => w.Bookmark(w.Active)),
             new Command("bookmarks", "Show Bookmarks", null, w => w.Panels("bookmarks")),
             new Command("bookmarkAll", "Bookmark All Tabs", null, w => w.BookmarkAll()),
             new Command("exportBookmarks", "Save Bookmarks to a File", null, w => w.ExportBookmarks()),
@@ -75,7 +75,7 @@ namespace Seek
             new Command("clear", "Clear Browsing Data", "Ctrl+Shift+Delete", w => w.Panels("clear")),
             new Command("print", "Print", "Ctrl+P", w => { if (w.Active.Core != null) w.Active.Core.ShowPrintUI(CoreWebView2PrintDialogKind.Browser); }),
             new Command("pdf", "Export as PDF", null, w => w.Pdf()),
-            new Command("save", "Save Page As", null, async w => { if (w.Active.Core != null) await w.Active.Core.ShowSaveAsUIAsync(); }),
+            new Command("save", "Save Page As", "Ctrl+S", async w => { if (w.Active.Core != null) await w.Active.Core.ShowSaveAsUIAsync(); }),
             new Command("capture", "Capture Page", null, w => w.Capture()),
             new Command("look", "Toggle Dark Mode", null, w => w.Set("look", App.Dark ? "light" : "dark")),
             new Command("newSpace", "New Space", null, w => w.EditSpace(null)),
@@ -94,7 +94,7 @@ namespace Seek
             foreach (var c in All) c.Keys = App.Store.Keys.TryGetValue(c.Id, out k) ? k : c.first;
             foreach (var c in All.Where(c => c.Keys != null).OrderBy(c => c.Keys == c.first)) if (!d.ContainsKey(c.Keys)) d[c.Keys] = c; else c.Keys = null;
             // What hands already know from other Windows browsers.
-            foreach (var p in new[] { "F5 reload", "Ctrl+F5 reloadAll", "F12 inspect", "Ctrl+Shift+I inspect", "Alt+Left back", "Alt+Right forward", "F6 address", "Alt+D address", "Ctrl+PageDown next", "Ctrl+PageUp previous", "Ctrl+F4 close", "F3 findNext", "Ctrl+J downloads", "Ctrl+H history", "Ctrl+Shift+= zoomIn" })
+            foreach (var p in new[] { "F5 reload", "Ctrl+F5 reloadAll", "F12 inspect", "Ctrl+Shift+I inspect", "Alt+Left back", "Alt+Right forward", "F6 address", "Alt+D address", "Ctrl+PageDown next", "Ctrl+PageUp previous", "Ctrl+F4 close", "F3 findNext", "Ctrl+J downloads", "Ctrl+H history", "Ctrl+Shift+= zoomIn", "Ctrl+Shift+B bookmark" })
             { var s = p.Split(' '); if (!d.ContainsKey(s[0])) d[s[0]] = Get(s[1]); }
             byKey = d;
         }
@@ -124,7 +124,25 @@ namespace Seek
         {
             if (e.KeyEventKind != CoreWebView2KeyEventKind.KeyDown && e.KeyEventKind != CoreWebView2KeyEventKind.SystemKeyDown) return;
             if (e.VirtualKey == 0x1B && Active != null && Active.Loading && Active.Core != null && sender == Active.Page) Active.Core.Stop(); // and the page hears it too
+            // A page that saves its own work, an editor say, hears Ctrl+S first.
+            if (e.VirtualKey == 'S' && Recording == null && Active != null && sender == Active.Page && Active.Url != "" && Native.Down(0x11) && !Native.Down(0x10) && !Native.Down(0x12) && Command.For("Ctrl+S") == Command.Get("save"))
+            { e.IsBrowserAcceleratorKeyEnabled = false; if (e.PhysicalKeyStatus.WasKeyDown == 0) Offer(Active); return; }
             if (Press(e.VirtualKey)) e.Handled = true;
+        }
+
+        Tab offered; int offers;
+        /// Ctrl+S is the page's if it wants it. Scripts.Keep says whether it did; a page that can't say, a PDF, is saved.
+        async void Offer(Tab t)
+        {
+            offered = t; var mine = ++offers;
+            await Task.Delay(500);
+            if (mine == offers) Offered(t, false);
+        }
+        public void Offered(Tab t, bool taken)
+        {
+            if (offered == null || offered != t) return;
+            offered = null;
+            if (!taken && t == Active) Do(Command.Get("save"));
         }
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData) { return Press((uint)(keyData & Keys.KeyCode)) || base.ProcessCmdKey(ref msg, keyData); }
@@ -215,40 +233,55 @@ namespace Seek
             App.Store.Touch(); await Tab.Redress();
         }
 
+        /// Words: look for them. None: on to the next, or back.
         public async void Find(string words, int step)
         {
             if (!Web) return;
+            if (words == null)
+            {
+                if (string.IsNullOrEmpty(finding) || finder == null) { OpenFind(); return; }
+                if (sought == Active)
+                    try { if (step > 0) Active.Core.Find.FindNext(); else Active.Core.Find.FindPrevious(); return; }
+                    catch (Exception) { } // the engine let go of that search: look again
+            }
+            else finding = words;
+            EndFind();
+            if (finding == "") return;
+            var mine = asked; var tab = Active;
             try
             {
-                var f = Active.Core.Find;
-                if (words != null)
-                {
-                    finding = words; again = true;
-                    if (searching) return; // one at a time, and the last words typed win
-                    searching = true;
-                    try
-                    {
-                        while (again)
-                        {
-                            again = false; f.Stop();
-                            if (finding == "") continue;
-                            var o = App.Env.CreateFindOptions();
-                            o.FindTerm = finding; o.ShouldHighlightAllMatches = true; o.SuppressDefaultFindDialog = true;
-                            f.MatchCountChanged -= Counted; f.ActiveMatchIndexChanged -= Counted;
-                            f.MatchCountChanged += Counted; f.ActiveMatchIndexChanged += Counted;
-                            await f.StartAsync(o);
-                            Counted(f, null);
-                        }
-                    }
-                    finally { searching = false; }
-                }
-                else if (string.IsNullOrEmpty(finding)) Panels("find");
-                else if (step > 0) f.FindNext(); else f.FindPrevious();
+                if (words != null) await Task.Delay(70); // the last words typed win
+                if (mine != asked || finder == null || tab != Active || !Web) return;
+                var f = tab.Core.Find; var o = App.Env.CreateFindOptions();
+                o.FindTerm = finding; o.ShouldHighlightAllMatches = true; o.SuppressDefaultFindDialog = true;
+                f.MatchCountChanged -= Counted; f.ActiveMatchIndexChanged -= Counted;
+                f.MatchCountChanged += Counted; f.ActiveMatchIndexChanged += Counted;
+                sought = tab;
+                // A search begun soon after another works, but the engine may never say it has begun. Waiting
+                // for that alone once left every later search waiting too.
+                var begun = f.StartAsync(o);
+                var _ = begun.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                await Task.WhenAny(begun, Task.Delay(1000));
+                if (mine == asked) Counted(null, null);
             }
             catch (Exception x) { App.Log(x); }
         }
-        string finding; bool searching, again;
-        void Counted(object s, object e) { var f = (CoreWebView2Find)s; if (finder != null) finder.Found(f.MatchCount, f.ActiveMatchIndex); }
+        /// What is looked for, the tab with that search in it, and how many times something was asked.
+        string finding; Tab sought; int asked;
+        void Counted(object s, object e)
+        {
+            if (finder == null || sought == null || sought != Active || sought.Core == null) return;
+            try { var f = sought.Core.Find; finder.Found(f.MatchCount, f.ActiveMatchIndex); } catch (Exception) { }
+        }
+        /// The marks go, and the count with them. The words stay for the next time.
+        public void EndFind()
+        {
+            var t = sought; sought = null; asked++;
+            if (t != null && t.Core != null) try { t.Core.Find.Stop(); } catch (Exception) { }
+            if (finder != null) finder.Unsaid();
+        }
+        /// Another page in that tab: what was found went with the one before.
+        public void FoundGone(Tab t) { if (t == sought) EndFind(); }
 
         public void Copy(string text, string said = "Address copied") { if (string.IsNullOrEmpty(text)) return; try { Clipboard.SetText(text); Toast(said); } catch (Exception) { Toast("The clipboard is busy"); } }
         public void PasteAndGo() { string t = ""; try { t = Clipboard.GetText(); } catch (Exception) { } var u = Address.Go(Regex.Replace(t, @"\s+", " ")); if (u != null) { if (Active.Pinned) OpenTab(u, true); else { Active.Go(u); Show(Active); } } }

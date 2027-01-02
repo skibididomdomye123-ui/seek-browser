@@ -147,7 +147,11 @@ namespace Seek
             Directory.CreateDirectory(Folder);
             var paused = App.Store.Paused.Where(h => Regex.IsMatch(h, "^[a-z0-9.-]+$")).ToList();
             File.WriteAllText(In("own.json"), "[{\"id\":1,\"priority\":10,\"action\":{\"type\":\"block\"},\"condition\":{\"domainType\":\"thirdParty\",\"requestDomains\":" + Array(hosts) + "}}]");
-            File.WriteAllText(In("paused.json"), paused.Count == 0 ? "[]" : "[{\"id\":1,\"priority\":100,\"action\":{\"type\":\"allowAllRequests\"},\"condition\":{\"resourceTypes\":[\"main_frame\"],\"requestDomains\":" + Array(paused) + "}}]");
+            // The first rule lets a paused site's whole page be, but the engine notes that as the page loads and forgets it when the rules
+            // are handed over anew: new lists, or some other site paused. The other two go by who asks, and so hold for a page already open.
+            File.WriteAllText(In("paused.json"), paused.Count == 0 ? "[]" : "[{\"id\":1,\"priority\":100,\"action\":{\"type\":\"allowAllRequests\"},\"condition\":{\"resourceTypes\":[\"main_frame\"],\"requestDomains\":" + Array(paused)
+                + "}},{\"id\":2,\"priority\":100,\"action\":{\"type\":\"allow\"},\"condition\":{\"initiatorDomains\":" + Array(paused)
+                + "}},{\"id\":3,\"priority\":100,\"action\":{\"type\":\"allowAllRequests\"},\"condition\":{\"resourceTypes\":[\"sub_frame\"],\"initiatorDomains\":" + Array(paused) + "}}]");
             var lists = File.Exists(In("lists.json")) && File.Exists(In("hide.css"));
             Func<string, string> set = id => "{\"id\":\"" + id + "\",\"enabled\":true,\"path\":\"" + id + ".json\"}";
             var plain = paused.Concat(lists && File.Exists(In("plain.txt")) ? File.ReadAllLines(In("plain.txt")) : new string[0]).Distinct().Select(h => "*://*." + h + "/*").ToList();

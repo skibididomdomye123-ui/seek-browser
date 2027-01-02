@@ -46,6 +46,8 @@ namespace Seek
             return wear.Replace("__SITES__", Store.Write(sites)).Replace("__ALL__", Store.Write(s.Prefs.block ? Shield.Cosmetic : "")).Replace("__PAUSED__", Store.Write(s.Paused));
         }
         /// On the Chrome Web Store its own button asks an engine that always says no; here it asks Seek.
+        /// Says, when Ctrl+S has been through the page, whether the page took it. From a frame by way of the page it is in.
+        public const string Keep = "\n;(()=>{const w=window.chrome&&chrome.webview,main=top===self;if(main&&!w)return;const say=main?w.postMessage.bind(w):m=>top.postMessage(m,'*');addEventListener('keydown',e=>{if(e.isTrusted&&e.keyCode===83&&e.ctrlKey&&!e.shiftKey&&!e.altKey)setTimeout(()=>say(e.defaultPrevented?'seek:kept':'seek:save'))},true);if(main)addEventListener('message',e=>{if(e.data==='seek:kept'||e.data==='seek:save')say(e.data)})})()";
         public const string Shop = "\n;(()=>{if(location.host!=='chromewebstore.google.com'||top!==self)return;const p=window.chrome&&chrome.webstorePrivate,w=window.chrome&&chrome.webview;if(!p||!w)return;const say=w.postMessage.bind(w);p.beginInstallWithManifest3=(d,done)=>{say({seek:'install',id:String(d&&d.id)});if(done)setTimeout(()=>done('user_cancelled'));return Promise.resolve('user_cancelled')}})()";
         public static string Reader(bool dark)
         {

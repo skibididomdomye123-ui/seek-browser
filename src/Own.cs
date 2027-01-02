@@ -253,18 +253,20 @@ namespace Seek
             count = new Label { AutoSize = false, TextAlign = ContentAlignment.MiddleRight, ForeColor = Ink.Muted, Font = Ink.Face(12, S), Bounds = new Rectangle(Px(174), Px(8), Px(66), Px(28)) };
             Controls.Add(words); Controls.Add(count); var x = Px(242);
             foreach (var b in new[] { new Tap("↑", Tap.As.Icon, S, () => w.Find(null, -1)) { AccessibleName = L.T("Previous") }, new Tap("↓", Tap.As.Icon, S, () => w.Find(null, 1)) { AccessibleName = L.T("Next") }, new Tap("✕", Tap.As.Icon, S, Close) { AccessibleName = L.T("Close") } }) { b.Location = new Point(x, Px(8)); b.Width = Px(27); x += Px(28); Controls.Add(b); }
-            words.Box.TextChanged += (s, e) => { if (words.Box.Text == "") count.Text = ""; w.Find(words.Box.Text, 0); };
+            words.Box.TextChanged += (s, e) => w.Find(words.Box.Text, 0);
             Handle1(this); Place();
         }
         public void Place() { var c = For.CardDip; Location = For.PointToScreen(new Point((int)((c.Right - 14) * S) - Width, (int)((c.Top + 12) * S))); }
         public void Found(int n, int at) { count.Text = words.Box.Text == "" ? "" : n > 0 ? L.F("{0} of {1}", Math.Max(1, at), n) : L.T("None"); }
-        public void Again() { Activate(); words.Box.Focus(); words.Box.SelectAll(); }
-        protected override void OnShown(EventArgs e) { base.OnShown(e); Again(); if (words.Box.Text != "") For.Find(words.Box.Text, 0); }
+        public void Unsaid() { count.Text = ""; }
+        public void Again() { Activate(); words.Box.Focus(); words.Box.SelectAll(); if (words.Box.Text != "" && count.Text == "") For.Find(words.Box.Text, 0); }
+        protected override void OnShown(EventArgs e) { base.OnShown(e); Again(); }
         protected override void OnFormClosed(FormClosedEventArgs e) { base.OnFormClosed(e); For.FindEnded(); }
         protected override bool ProcessCmdKey(ref Message m, Keys k)
         {
             if (k == Keys.Escape) { Close(); return true; }
             if (k == Keys.Enter || k == (Keys.Enter | Keys.Shift)) { if (ActiveControl is Tap) return base.ProcessCmdKey(ref m, k); For.Find(null, k == Keys.Enter ? 1 : -1); return true; }
+            if (k == Keys.Down || k == Keys.Up) { For.Find(null, k == Keys.Down ? 1 : -1); return true; }
             return For.Press((uint)(k & Keys.KeyCode)) || base.ProcessCmdKey(ref m, k);
         }
     }
@@ -456,7 +458,7 @@ namespace Seek
         public void FindEnded()
         {
             finder = null; if (closing) return;
-            if (Active != null && Active.Core != null) try { Active.Core.Find.Stop(); } catch (Exception) { }
+            EndFind();
             BeginInvoke((Action)FocusPage);
         }
         /// Whether the window in front is this one, or a small one of its own.
