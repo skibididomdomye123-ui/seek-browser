@@ -17,9 +17,6 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek")]
 [assembly: AssemblyProduct("Seek")]
 [assembly: AssemblyDescription("A small, quiet web browser for Windows")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyFileVersion("1.0.6.0")]
-[assembly: AssemblyInformationalVersion("1.04")]
 
 namespace Seek
 {

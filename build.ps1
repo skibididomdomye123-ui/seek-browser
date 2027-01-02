@@ -30,7 +30,7 @@ Copy-Item "$wv\LICENSE.txt" "$Out\WebView2-LICENSE.txt" -Force
 if ($Setup) {
   $parts = 'Seek.exe', 'Seek.exe.config', 'Microsoft.Web.WebView2.Core.dll', 'WebView2Loader.dll', 'LICENSE', 'WebView2-LICENSE.txt' | ForEach-Object { "/res:$Out\$_,app/$_" }
   $to = Join-Path (Split-Path $Out) 'SeekBrowser-Setup.exe'
-  & "$cs\tasks\net472\csc.exe" /nologo /noconfig /nostdlib /target:winexe /platform:x64 /optimize+ /debug- /langversion:latest "/out:$to" "/win32manifest:$PSScriptRoot\src\app.manifest" "/win32icon:$PSScriptRoot\src\seek.ico" $refs $parts "$PSScriptRoot\setup\Setup.cs"
+  & "$cs\tasks\net472\csc.exe" /nologo /noconfig /nostdlib /target:winexe /platform:x64 /optimize+ /debug- /langversion:latest "/out:$to" "/win32manifest:$PSScriptRoot\src\app.manifest" "/win32icon:$PSScriptRoot\src\seek.ico" $refs $parts "$PSScriptRoot\src\Version.cs" "$PSScriptRoot\setup\Setup.cs"
   if ($LASTEXITCODE) { exit $LASTEXITCODE }
   '{0:n2} MB in {1}' -f ((Get-Item $to).Length / 1MB), $to
 }
