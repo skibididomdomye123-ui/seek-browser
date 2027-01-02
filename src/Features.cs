@@ -97,8 +97,83 @@ namespace Seek
             catch (Exception x) { App.Log(x); return false; }
         }
 
+        // In whole, but SmartScreen doesn't vouch for the file, and the engine waits to be told whether to keep it. Until
+        // then it is not done, and goes when Seek goes. Seek asks, and sees to what was answered.
+        static readonly Dictionary<string, Question> asked = new Dictionary<string, Question>();
+        static readonly HashSet<string> keeping = new HashSet<string>();
+        public static bool Asks(string id) { return asked.ContainsKey(id); }
+        public static int Asking { get { return asked.Count; } }
+
+        static async void Question(Loot l, Window window)
+        {
+            CoreWebView2DownloadOperation op;
+            long last = -1;
+            while (true)
+            {
+                await Task.Delay(1000);
+                if (!going.TryGetValue(l.id, out op)) return;
+                try
+                {
+                    // By the file itself: word of the last bytes doesn't always come. It has its own name only once it is all there.
+                    var f = new FileInfo(op.ResultFilePath); var size = f.Exists ? f.Length : 0;
+                    if (size > 0 && size == last && size >= l.total && size >= op.BytesReceived && op.State == CoreWebView2DownloadState.InProgress) { l.got = size; break; }
+                    last = size;
+                }
+                catch (Exception x) { App.Log(x); return; }
+            }
+            Ask(window, l);
+        }
+
+        static void Ask(Window w, Loot l)
+        {
+            Question q; if (asked.TryGetValue(l.id, out q)) Talk.Drop(q);
+            if (w.IsDisposed) w = App.Windows.FirstOrDefault(); if (w == null) return;
+            asked[l.id] = q = new Question { Window = w, Quiet = true, Name = "Keep this file?", Head = L.F("Keep {0}?", l.name), Text = L.F("It came from {0}. Microsoft SmartScreen doesn't know it, or takes it for harmful. Keep it only if you trust where it came from.", Address.Host(l.url)) };
+            q.Answer("Not now", c => { }).Answer("Keep", c => Save(l)).Answer("Delete", c => { CoreWebView2DownloadOperation op; if (going.TryGetValue(l.id, out op)) op.Cancel(); });
+            Talk.Put(q);
+            App.Everyone(x => x.DownloadMoved());
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern bool CreateHardLink(string name, string of, IntPtr none);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFile(string name, uint access, uint share, IntPtr sec, uint how, uint flags, IntPtr t);
+
+        /// The engine takes no answer but in its own list, and its no does away with the file. So the file gets a second name first,
+        /// which costs no room, and its own back after. Windows still knows it came from the web, and looks at it when it is opened.
+        static async void Save(Loot l)
+        {
+            CoreWebView2DownloadOperation op; if (!going.TryGetValue(l.id, out op)) return;
+            string path = op.ResultFilePath, aside = path + ".seek-" + l.id; keeping.Add(l.id);
+            try
+            {
+                if (!CreateHardLink(aside, path, IntPtr.Zero)) await Task.Run(() => File.Copy(path, aside));
+                op.Cancel();
+                for (var i = 0; i < 100 && File.Exists(path); i++) await Task.Delay(50);
+                if (File.Exists(path)) File.Delete(aside); else File.Move(aside, path);
+                Mark(path, l.url);
+                l.path = path; l.got = new FileInfo(path).Length; l.state = "done";
+            }
+            catch (Exception x) { App.Log(x); l.state = File.Exists(path) ? "done" : "stopped"; if (File.Exists(aside) && !File.Exists(path)) { l.path = aside; l.name = Path.GetFileName(aside); l.state = "done"; } }
+            finally { keeping.Remove(l.id); }
+            Came(l, App.Windows.FirstOrDefault());
+            App.Everyone(w => w.DownloadMoved()); App.Store.Touch();
+        }
+
+        /// That it is from the web, should that have been lost: Windows goes by it.
+        static void Mark(string path, string url)
+        {
+            var h = CreateFile(path + ":Zone.Identifier", 0x40000000, 0, IntPtr.Zero, 1, 0x80, IntPtr.Zero); // only when there is none
+            using (var f = new Microsoft.Win32.SafeHandles.SafeFileHandle(h, true))
+                if (!f.IsInvalid) using (var w = new StreamWriter(new FileStream(f, FileAccess.Write))) w.Write("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=" + url + "\r\n");
+        }
+
+        static void Came(Loot l, Window w)
+        {
+            if (l.state == "done" && w != null && !w.IsDisposed) w.Say(L.F("{0} is in Downloads", l.name), "Show in folder", () => Act(w, l.id, "folder"));
+        }
+
         static void Ended(string id)
         {
+            Question q; if (asked.TryGetValue(id, out q)) { asked.Remove(id); Talk.Drop(q); }
             CoreWebView2Controller page;
             if (!from.TryGetValue(id, out page)) return;
             from.Remove(id);
@@ -182,6 +257,7 @@ namespace Seek
             // An extension on its way to an engine that doesn't take them from the store: Seek fetches it itself.
             var shop = e.ResultFilePath.EndsWith(".crx", StringComparison.OrdinalIgnoreCase) ? Regex.Match(op.Uri, "[?&]x=id(?:%3D|=)([a-p]{32})", RegexOptions.IgnoreCase) : Match.Empty;
             if (shop.Success) { e.Cancel = true; window.BeginInvoke((Action)(() => window.Install(shop.Groups[1].Value))); return; }
+            var told = Environment.GetEnvironmentVariable("SEEK_SAVE_TO"); if (told != null) e.ResultFilePath = Path.Combine(told, Path.GetFileName(e.ResultFilePath)); // for tests
             tab.Fetching++;
             var l = new Loot { id = Store.NewId(), name = Path.GetFileName(e.ResultFilePath), path = e.ResultFilePath, url = op.Uri, state = "going", priv = tab.Private, at = Store.Now, total = (long)(op.TotalBytesToReceive ?? 0) };
             App.Store.Loot.Insert(0, l);
@@ -198,16 +274,17 @@ namespace Seek
             {
                 l.got = op.BytesReceived;
                 l.path = op.ResultFilePath; l.name = Path.GetFileName(l.path);
-                l.state = op.State == CoreWebView2DownloadState.Completed ? "done" : op.State == CoreWebView2DownloadState.Interrupted ? "stopped" : "going";
-                if (l.state != "going" && going.Remove(l.id)) { tab.Fetching--; Ended(l.id); }
-                if (l.state == "done" && !window.IsDisposed) window.Toast(L.F("{0} is in Downloads", l.name));
+                if (!keeping.Contains(l.id)) l.state = op.State == CoreWebView2DownloadState.Completed ? "done" : op.State == CoreWebView2DownloadState.Interrupted ? "stopped" : "going";
+                if (op.State != CoreWebView2DownloadState.InProgress && going.Remove(l.id)) { tab.Fetching--; Ended(l.id); }
+                Came(l, window);
                 App.Everyone(w => w.DownloadMoved()); App.Store.Touch();
             };
+            Question(l, window);
             window.Toast(L.F("Downloading {0}", l.name));
             App.Everyone(w => w.DownloadMoved());
         }
 
-        public static int Busy { get { return going.Count; } }
+        public static int Busy { get { return going.Count - asked.Count; } }
         /// With the last private tab goes the list of what came in through them. The files stay.
         public static void Forget() { if (App.Store.Loot.RemoveAll(l => l.priv && l.state != "going") > 0) App.Everyone(w => w.Push()); }
 
@@ -215,7 +292,7 @@ namespace Seek
         {
             get
             {
-                var l = App.Store.Loot.Where(x => going.ContainsKey(x.id)).ToList();
+                var l = App.Store.Loot.Where(x => going.ContainsKey(x.id) && !Asks(x.id)).ToList();
                 if (l.Count == 0) return null;
                 var total = l.Sum(x => x.total);
                 return total > 0 ? Math.Min(1, l.Sum(x => x.got) / (double)total) : 0.1;
@@ -229,6 +306,7 @@ namespace Seek
             if (l == null) return;
             CoreWebView2DownloadOperation op;
             if (what == "cancel") { if (going.TryGetValue(id, out op)) op.Cancel(); }
+            else if (Asks(id)) Ask(w, l);
             else if (what == "remove") { App.Store.Loot.Remove(l); App.Store.Touch(); }
             else if (!File.Exists(l.path)) w.Toast("That file has moved or gone");
             else if (what == "folder") Process.Start("explorer.exe", "/select,\"" + l.path + "\"");

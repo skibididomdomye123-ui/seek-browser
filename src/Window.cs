@@ -387,6 +387,7 @@ namespace Seek
             if (WindowState == FormWindowState.Minimized)
             {
                 // Nobody is looking: nothing is drawn until the window is back.
+                Talk.Show(this);
                 foreach (var h in Controls.OfType<Host>()) if (h.Page != null && h.Page.IsVisible)
                     {
                         h.Page.IsVisible = false;
@@ -421,6 +422,7 @@ namespace Seek
             if (Over != null && Over.Visible) Over.Place();
             if (finder != null) finder.Place();
             if (nudge != null && nudge.Visible) nudge.Place();
+            Talk.Show(this);
         }
 
         public RectangleF CardDip { get { return Card(); } }
@@ -525,7 +527,7 @@ namespace Seek
                         if (t.Core != null && !t.Loading && !t.Audible && !t.Floating && t.Swept < t.Landed && t.Seen - t.Landed > 10000 && Native.Idle > still) t.Sweep();
                         continue;
                     }
-                    if (t.Page == null || t.Audible || t.Floating || t.Loading || t.Fetching > 0) continue;
+                    if (t.Page == null || t.Audible || t.Floating || t.Loading || t.Fetching > 0 || Talk.Waits(t)) continue;
                     // Just left. Pages of one site run together, so not beside one that is being looked at.
                     if (t.Swept < t.Seen && Store.Now - t.Seen > 2000 && !App.Windows.Any(w => w.Tabs.Any(o => o.Core != null && w.Showing(o) && Address.Site(o.SiteHost) == Address.Site(t.SiteHost)))) { t.Sweep(); t.Light = 0; } // which stirs all of it: handed back as soon as may be
                     if (t.Pinned && t.SpaceId == SpaceId || App.Store.Awake.Contains(t.SiteHost)) continue;
@@ -593,6 +595,7 @@ namespace Seek
             }
             if (e.CloseReason == CloseReason.UserClosing && !sure && Tabs.Any(t => t.Core != null)) { e.Cancel = true; LeaveWindow(); return; }
             if (App.Windows.Count == 1 && Downloads.Busy > 0 && !Anyway(Downloads.Busy == 1 ? "A file is still downloading. Close Seek and stop it?" : L.F("{0} files are still downloading. Close Seek and stop them?", Downloads.Busy))) { e.Cancel = true; return; }
+            if (App.Windows.Count == 1 && Downloads.Asking > 0 && !Anyway("A downloaded file is waiting for you to keep it. Close Seek and lose it?")) { e.Cancel = true; return; }
             if (App.Windows.Count == 1) App.Store.Save(true);
         }
 
@@ -600,6 +603,7 @@ namespace Seek
         {
             base.OnFormClosed(e);
             closing = true; clock.Stop(); cycling.Stop();
+            Talk.Gone(this);
             if (Over != null) Over.End();
             if (App.Windows.Count == 1) App.Leave(); // nothing is kept going past the last window
             else if (!App.Quitting && !App.Ending) { var rest = App.Windows.First(w => w != this); rest.Shut(shut.Concat(Saved().tabs)); }
@@ -619,6 +623,7 @@ namespace Seek
             if (Over != null && Over.Visible) Over.Place();
             if (finder != null) finder.Place();
             if (nudge != null && nudge.Visible) nudge.Place();
+            Talk.Show(this);
             Hover();
         }
         protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (full != null) TopMost = true; Push(); BeginInvoke((Action)FocusPage); }

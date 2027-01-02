@@ -29,14 +29,14 @@ namespace Seek
                         Over.Open("list", new { what = view, title = "Bookmarks", empty = "Ctrl+D keeps the page you're on.", clear = "Save to a file…", rows = s.Bookmarks.Select(b => new { b.id, b.title, sub = Address.Host(b.url), host = Address.Host(b.url) }) }, 600, -1, -1, s.Bookmarks.Select(b => Address.Host(b.url))); break;
                     case "memory": await ShowMemory(); break;
                     case "downloads":
-                        Over.Open("list", new { what = view, title = "Downloads", empty = "Nothing downloaded yet.", clear = s.Loot.Any(l => l.state != "going") ? "Clear list" : null, rows = s.Loot.Select(l => new { l.id, title = l.name, sub = l.state == "going" ? (l.total > 0 ? L.F("{0} of {1}", Size(l.got), Size(l.total)) : Size(l.got)) : l.state == "done" ? Size(l.got) + " · " + Address.Host(l.url) : L.T("Stopped"), going = l.state == "going", l.at, share = l.total > 0 ? l.got / (double)l.total : 0 }) }, 560); break;
+                        Over.Open("list", new { what = view, title = "Downloads", empty = "Nothing downloaded yet.", clear = s.Loot.Any(l => l.state != "going") ? "Clear list" : null, rows = s.Loot.Select(l => new { l.id, title = l.name, ask = Downloads.Asks(l.id), sub = Downloads.Asks(l.id) ? L.T("Waiting for you: keep or delete?") : l.state == "going" ? (l.total > 0 ? L.F("{0} of {1}", Size(l.got), Size(l.total)) : Size(l.got)) : l.state == "done" ? Size(l.got) + " · " + Address.Host(l.url) : L.T("Stopped"), going = l.state == "going" && !Downloads.Asks(l.id), l.at, share = l.total > 0 ? l.got / (double)l.total : 0 }) }, 560); break;
                     case "hidden":
                         List<Veil> veils; if (!s.Hidden.TryGetValue(host, out veils)) veils = new List<Veil>();
                         Over.Open("list", new { what = view, title = L.F("Hidden on {0}", host == "" ? L.T("this page") : host), empty = "Nothing. Ctrl+Shift+H, then click what you don't want to see.", clear = veils.Count > 0 ? "Show all again" : null, rows = Enumerable.Reverse(veils).Select(v => new { id = v.selector, title = v.label, sub = v.selector }) }, 520); break;
                     case "style": string css; if (host != "") { s.Styles.TryGetValue(host, out css); Over.Open("style", new { host, css = css ?? "" }, 520); } break;
                     case "site":
                         if (host == "") break;
-                        Over.Open("site", new { host, safe = Active.Url.StartsWith("https:"), blocked = Active.Blocked, on = s.Prefs.block && !s.Paused.Contains(host), all = s.Prefs.block, dark = s.Darkened.Contains(host), awake = s.Awake.Contains(host), hidden = s.Hidden.ContainsKey(host) ? s.Hidden[host].Count : 0, styled = s.Styles.ContainsKey(host), zoom = Active.Page == null ? 100 : Math.Round(Active.Page.ZoomFactor * 100) }, 320, App.Store.Prefs.sidebar ? 12 : -1, App.Store.Prefs.sidebar ? (int)(ClientSize.Height / Scale1) - 430 : -1); break;
+                        Over.Open("site", new { host, safe = Active.Url.StartsWith("https:"), blocked = Active.Blocked, on = s.Prefs.block && !s.Paused.Contains(host), all = s.Prefs.block, dark = s.Darkened.Contains(host), awake = s.Awake.Contains(host), hidden = s.Hidden.ContainsKey(host) ? s.Hidden[host].Count : 0, styled = s.Styles.ContainsKey(host), may = await Given(host), zoom = Active.Page == null ? 100 : Math.Round(Active.Page.ZoomFactor * 100) }, 320, App.Store.Prefs.sidebar ? 12 : -1, App.Store.Prefs.sidebar ? (int)(ClientSize.Height / Scale1) - 430 : -1); break;
                     case "clear": Over.Open("clear", new { }, 360); break;
                     case "extensions": await ShowExtensions(null); break;
                     case "settings": if (settings != null) settings.Draw(true); break;
@@ -44,6 +44,14 @@ namespace Seek
             }
             catch (Exception x) { App.Log(x); Toast(x.Message); }
         }
+
+        /// What you have told a site it may or may not do.
+        async Task<List<CoreWebView2PermissionSetting>> Allowed(string host)
+        {
+            if (Active == null || Active.Core == null) return new List<CoreWebView2PermissionSetting>();
+            return (await Active.Core.Profile.GetNonDefaultPermissionSettingsAsync()).Where(p => Address.Host(p.PermissionOrigin) == host).ToList();
+        }
+        async Task<string> Given(string host) { return string.Join(", ", (await Allowed(host)).Select(p => Talk.Wish(p.PermissionKind) + ": " + L.T(p.PermissionState == CoreWebView2PermissionState.Allow ? "yes" : "no"))); }
 
         static string Size(long n) { return n < 1000 ? n + " B" : n < 1e6 ? (n / 1e3).ToString("0") + " KB" : n < 1e9 ? (n / 1e6).ToString("0.0") + " MB" : (n / 1e9).ToString("0.00") + " GB"; }
 
@@ -171,6 +179,7 @@ namespace Seek
                     if (act == "block") { if (!s.Paused.Remove(host)) s.Paused.Add(host); s.Touch(); await Shield.Refit(); await Tab.Redress(); Reload(false); Push(); }
                     else if (act == "awake") { if (!s.Awake.Remove(host)) s.Awake.Add(host); s.Touch(); }
                     else if (act == "dark") Darken();
+                    else if (act == "may") { foreach (var p in await Allowed(host)) await Active.Core.Profile.SetPermissionStateAsync(p.PermissionKind, p.PermissionOrigin, CoreWebView2PermissionState.Default); Over.Shut(); Toast("The site has to ask again"); }
                     else if (act == "data" && Active.Core != null)
                     {
                         var u = new Uri(Active.Url);

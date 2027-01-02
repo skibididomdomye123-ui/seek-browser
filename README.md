@@ -73,6 +73,8 @@ The foot of the column shows what Seek and its engine use together, memory and p
 
 Settings, the menu and finding on a page are drawn by Seek itself, without the engine. Settings is a window of its own: it stays beside the page while you read. Web pages, the column, the address box and the lists still run on WebView2.
 
+What a page asks comes up in Seek's own cards, not Edge's: messages, permissions, signing in, opening an app, and whether to keep a download that Microsoft SmartScreen doesn't vouch for. Permissions you gave are on the site's card, behind the lock. Saved passwords, the print preview and the PDF toolbar are still the engine's.
+
 ## Saving a page
 
 `Ctrl+S` saves the page in one file (`.mhtml`), as it looks at that moment; Seek, Edge and Chrome open it. The choice "with its pictures and scripts" makes an `.html` file and a folder. Opened again, its scripts run again, and a page that builds itself with them, example.org for one, can then show things twice. Every browser with this engine does that.
@@ -97,7 +99,7 @@ Settings → About → Check for updates asks GitHub, and only when you press it
 
 ## Testing
 
-`node tests/find.mjs`, `node tests/keys.mjs`, `node tests/memory.mjs`, `node tests/pause.mjs` and `node tests/save.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
+`node tests/download.mjs`, `node tests/find.mjs`, `node tests/keys.mjs`, `node tests/memory.mjs`, `node tests/pause.mjs`, `node tests/save.mjs` and `node tests/talk.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
 
 ## Licence
 

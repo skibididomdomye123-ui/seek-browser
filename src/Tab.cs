@@ -58,6 +58,8 @@ namespace Seek
         public int Blocked, Fetching;
         public List<Tab> Split;
         public Tab Opener;
+        public string FailedAt; public CoreWebView2WebErrorStatus FailedWhy; public double Failed;
+        public int Spoke; public bool Hushed; // how often the page has put a question up, and that it may no more
         public Host Host;
         public CoreWebView2Controller Page;
         public CoreWebView2 Core { get { return Page == null ? null : Page.CoreWebView2; } }
@@ -124,7 +126,7 @@ namespace Seek
             Func<bool> mine = () => Page == page;
             core.Settings.IsPasswordAutosaveEnabled = !Private;
             core.Settings.IsGeneralAutofillEnabled = !Private;
-            core.Settings.IsStatusBarEnabled = true;
+            Talk.Mind(this, core, mine);
             if (Muted) core.IsMuted = true;
             core.Profile.PreferredColorScheme = App.Dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
             core.NavigationStarting += (s, e) => { if (mine()) Starting(s, e); };
@@ -135,7 +137,7 @@ namespace Seek
                 if (!Private && !e.IsNewDocument) App.Store.Visited(Url, core.DocumentTitle, true);
                 Window.Push();
             };
-            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.FoundGone(this); Window.Push(); Tidy(); };
+            core.ContentLoading += (s, e) => { if (!mine()) return; Talk.Drop(this); Spoke = 0; Hushed = false; Loading = true; Window.FoundGone(this); Window.Push(); Tidy(); };
             core.DocumentTitleChanged += (s, e) =>
             {
                 if (!mine()) return;
@@ -267,6 +269,7 @@ namespace Seek
                 await Icon();
             }
             catch (Exception) { }
+            try { if (!e.IsSuccess && Core != null) { var said = Talk.Broken(this, e.WebErrorStatus, e.HttpStatusCode, Nav); if (said != null) await Core.ExecuteScriptAsync(said); } } catch (Exception x) { App.Log(x); }
             Window.Push(); App.Store.Touch();
         }
 
@@ -469,6 +472,7 @@ namespace Seek
         public void Sleep()
         {
             if (Window != null) Window.FullScreen(this, false);
+            Talk.Drop(this);
             var p = Page; var h = Host; along = null; own = false;
             Page = null; Host = null; making = null; startScript = null;
             Loading = false; Audible = false; Reading = false; wakeScroll = -1;
