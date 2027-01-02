@@ -73,6 +73,10 @@ The foot of the column shows what Seek and its engine use together, memory and p
 
 Settings, the menu and finding on a page are drawn by Seek itself, without the engine. Settings is a window of its own: it stays beside the page while you read. Web pages, the column, the address box and the lists still run on WebView2.
 
+## Saving a page
+
+`Ctrl+S` saves the page in one file (`.mhtml`), as it looks at that moment; Seek, Edge and Chrome open it. The choice "with its pictures and scripts" makes an `.html` file and a folder. Opened again, its scripts run again, and a page that builds itself with them, example.org for one, can then show things twice. Every browser with this engine does that.
+
 ## PDFs
 
 PDFs open in the viewer that comes with WebView2. Its Contents button lists the chapters when the file has an outline, with page thumbnails one button away. When the file has none, the same panel shows the thumbnails, still under the heading "Table of Contents". That heading is Microsoft's, and Seek can't change it.
@@ -93,7 +97,7 @@ Settings → About → Check for updates asks GitHub, and only when you press it
 
 ## Testing
 
-`node tests/find.mjs`, `node tests/keys.mjs` and `node tests/pause.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
+`node tests/find.mjs`, `node tests/keys.mjs`, `node tests/pause.mjs` and `node tests/save.mjs` (Node 22 or later, nothing to install) start the Seek in `dist\`, or the one `SEEK_EXE` names, with data of its own in a temporary folder. `--web` after the first also tries it on example.org and Wikipedia.
 
 ## Licence
 

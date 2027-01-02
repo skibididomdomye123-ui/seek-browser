@@ -116,18 +116,36 @@ namespace Seek
                 var told = Environment.GetEnvironmentVariable("SEEK_SAVE_TO"); // for tests: a folder, and nothing is asked
                 if (told != null) { CoreWebView2SaveAsKind kind; if (!Enum.TryParse(Environment.GetEnvironmentVariable("SEEK_SAVE_KIND"), out kind)) kind = CoreWebView2SaveAsKind.SingleFile; e.Kind = kind; e.SaveAsFilePath = Path.Combine(told, Path.GetFileNameWithoutExtension(to) + (kind == CoreWebView2SaveAsKind.SingleFile ? ".mhtml" : ".html")); e.AllowReplace = true; Written(tab, e.SaveAsFilePath); return; }
                 await Task.Yield(); // a window of its own can't come up inside the engine's call
-                using (var d = new System.Windows.Forms.SaveFileDialog { Title = L.T("Save Page As"), FileName = Path.GetFileName(to), InitialDirectory = Path.GetDirectoryName(to), AddExtension = true })
+                using (var d = new System.Windows.Forms.SaveFileDialog { Title = L.T("Save Page As"), FileName = page ? Path.GetFileNameWithoutExtension(to) + ".mhtml" : Path.GetFileName(to), InitialDirectory = Environment.GetEnvironmentVariable("SEEK_SAVE_IN") ?? Path.GetDirectoryName(to), AddExtension = true, DefaultExt = page ? "mhtml" : "" })
                 {
-                    if (page) d.Filter = L.T("Web page with its pictures") + "|*.html;*.htm|" + L.T("Web page in one file") + "|*.mhtml|" + L.T("Only the page's own text") + "|*.html;*.htm";
+                    // One file first: it is the page as it stands. The engine's other way keeps what the page's scripts have made and the scripts
+                    // too, and opened again they make it all once more.
+                    if (page) d.Filter = L.T("Web page in one file, as it looks now") + "|*.mhtml|" + L.T("Web page with its pictures and scripts") + "|*.html;*.htm|" + L.T("Only the page's own text") + "|*.html;*.htm";
                     else { var x = Path.GetExtension(to); d.Filter = (x == "" ? "" : "*" + x + "|*" + x + "|") + L.T("All files") + "|*.*"; }
-                    if (d.ShowDialog(window) != System.Windows.Forms.DialogResult.OK) { e.Cancel = true; return; }
-                    e.SaveAsFilePath = d.FileName; e.AllowReplace = true;
-                    e.Kind = !page ? CoreWebView2SaveAsKind.Default : d.FilterIndex == 1 ? CoreWebView2SaveAsKind.Complete : d.FilterIndex == 2 ? CoreWebView2SaveAsKind.SingleFile : CoreWebView2SaveAsKind.HtmlOnly;
-                    Written(tab, d.FileName);
+                    string path;
+                    while (true)
+                    {
+                        if (d.ShowDialog(window) != System.Windows.Forms.DialogResult.OK) { e.Cancel = true; return; }
+                        path = page ? Ending(d.FileName, d.FilterIndex == 1) : d.FileName;
+                        // The dialog asked about the name it knew.
+                        if (path == d.FileName || !File.Exists(path) || System.Windows.Forms.MessageBox.Show(window, L.F("{0} is there already. Replace it?", Path.GetFileName(path)), App.Name, System.Windows.Forms.MessageBoxButtons.YesNo, System.Windows.Forms.MessageBoxIcon.Warning, System.Windows.Forms.MessageBoxDefaultButton.Button2) == System.Windows.Forms.DialogResult.Yes) break;
+                        d.FileName = Path.GetFileName(path);
+                    }
+                    e.SaveAsFilePath = path; e.AllowReplace = true;
+                    e.Kind = !page ? CoreWebView2SaveAsKind.Default : d.FilterIndex == 1 ? CoreWebView2SaveAsKind.SingleFile : d.FilterIndex == 2 ? CoreWebView2SaveAsKind.Complete : CoreWebView2SaveAsKind.HtmlOnly;
+                    Written(tab, path);
                 }
             }
             catch (Exception x) { App.Log(x); e.Cancel = true; }
             finally { wait.Complete(); }
+        }
+
+        /// The name with the ending that goes with what was chosen, whatever the dialog left there.
+        static string Ending(string path, bool one)
+        {
+            var x = Path.GetExtension(path).ToLowerInvariant(); var single = x == ".mhtml" || x == ".mht"; var plain = x == ".html" || x == ".htm";
+            if (one ? single : plain) return path;
+            return (single || plain ? path.Substring(0, path.Length - x.Length) : path) + (one ? ".mhtml" : ".html");
         }
 
         /// Followed on the disk, for nothing else says when it is done: there, new, let go of, and no longer growing.

@@ -298,7 +298,7 @@ namespace Seek
 
         public void OpenFile()
         {
-            using (var d = new OpenFileDialog { Filter = "Pages, pictures and PDFs|*.html;*.htm;*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.gif;*.webp;*.txt;*.json;*.xml;*.mp4;*.webm;*.mp3|All files|*.*" })
+            using (var d = new OpenFileDialog { Filter = "Pages, pictures and PDFs|*.html;*.htm;*.mhtml;*.mht;*.pdf;*.svg;*.png;*.jpg;*.jpeg;*.gif;*.webp;*.txt;*.json;*.xml;*.mp4;*.webm;*.mp3|All files|*.*" })
                 if (d.ShowDialog(this) == DialogResult.OK) OpenTab(new Uri(d.FileName).AbsoluteUri, true);
         }
 
