@@ -77,6 +77,7 @@ namespace Seek
         public Store(string folder)
         {
             dir = folder;
+            First = !File.Exists(Path.Combine(dir, "prefs.json")) && !File.Exists(Path.Combine(dir, "prefs.json.old"));
             history = Task.Run(() => Load("history", () => new List<Visit>(), false).Where(v => v.url != null).GroupBy(v => v.url).ToDictionary(g => g.Key, g => g.First()));
             icons = Task.Run(() => Load("icons", () => new Dictionary<string, string>(), false));
             Prefs = Load("prefs", () => new Prefs());
@@ -143,6 +144,8 @@ namespace Seek
             catch (Exception x) { App.Log(x); return false; }
         }
 
+        /// Nothing was ever kept here: Seek has only just been installed.
+        public bool First;
         public void Touch() { if (!timer.Enabled) timer.Start(); }
 
         /// The small files at once; the big two in the background, or waited for when Seek is closing.
@@ -252,6 +255,7 @@ namespace Seek
         {
             text = (text ?? "").Trim();
             if (text == "" || Regex.IsMatch(text, @"^(javascript|vbscript):", RegexOptions.IgnoreCase)) return null;
+            if (IsSetup(text)) return "seek://setup";
             Uri u;
             if (Regex.IsMatch(text, @"^(https?|file|chrome-extension|extension|ftp)://", RegexOptions.IgnoreCase) || Regex.IsMatch(text, @"^(about:blank|edge://|view-source:|mailto:)", RegexOptions.IgnoreCase))
                 return !text.Contains(" ") || text.StartsWith("file", StringComparison.OrdinalIgnoreCase) ? text : Uri.TryCreate(text, UriKind.Absolute, out u) ? u.AbsoluteUri : null;
@@ -280,6 +284,7 @@ namespace Seek
             return ToUrl(text) ?? Search(text);
         }
 
+        public static bool IsSetup(string url) { return url != null && url.TrimEnd('/').Equals("seek://setup", StringComparison.OrdinalIgnoreCase); }
         public static bool IsWeb(string url) { return url != null && (url.StartsWith("http://") || url.StartsWith("https://")); }
 
         public static string Host(string url)

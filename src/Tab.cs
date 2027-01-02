@@ -70,6 +70,9 @@ namespace Seek
         string along; bool own; ulong trip;
 
         public bool Blank { get { return Url == "" && Page == null; } }
+        /// seek://setup, drawn by the column's own page like an empty tab, so it costs no engine of its own.
+        public bool Setup;
+        public bool Empty { get { return Blank && !Setup; } }
         public bool Asleep { get { return Page == null && Url != ""; } }
         public string Label
         {
@@ -77,7 +80,7 @@ namespace Seek
             {
                 if (!string.IsNullOrEmpty(Name)) return Name;
                 if (!string.IsNullOrWhiteSpace(Title) && Title != "about:blank") return Title;
-                return Url == "" ? L.T("New tab") : Address.Host(Url) != "" ? Address.Host(Url) : Url;
+                return Setup ? L.T("Set up Seek") : Url == "" ? L.T("New tab") : Address.Host(Url) != "" ? Address.Host(Url) : Url;
             }
         }
         public string SiteHost { get { return Address.Host(Url); } }
@@ -347,9 +350,10 @@ namespace Seek
 
         public async void Go(string url)
         {
+            if (Address.IsSetup(url)) { Window.OpenSetup(); return; }
             try
             {
-                Url = url; Loading = true;
+                Setup = false; Url = url; Loading = true;
                 await Ready();
                 if (Core == null) return;
                 Core.Navigate(url);

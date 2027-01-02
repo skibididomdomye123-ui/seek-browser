@@ -93,7 +93,10 @@ namespace Seek
                 Arrange(); shell.Fill(true);
                 Tab start;
                 if (!last.TryGetValue(SpaceId, out start)) start = Here.LastOrDefault(t => !t.Pinned);
-                if (start != null) Show(start); else NewTab();
+                var first = App.Store.First; App.Store.First = false;
+                if (start != null) Show(start);
+                // A link that came in first is what is looked at; the choices wait beside it.
+                if (first) { OpenSetup(start == null); App.Store.Touch(); } else if (start == null) NewTab();
             }
             catch (Exception x) { App.Log(x); }
         }
@@ -137,7 +140,8 @@ namespace Seek
 
         public Tab OpenTab(string url, bool front, bool priv = false)
         {
-            var tab = Active != null && Active.Blank && Active.Private == priv && front ? Active : Add(new Tab { Private = priv }, null);
+            if (Address.IsSetup(url)) { OpenSetup(); return Active; }
+            var tab = Active != null && Active.Empty && Active.Private == priv && front ? Active : Add(new Tab { Private = priv }, null);
             tab.Go(url);
             if (front) Show(tab); else Push();
             return tab;

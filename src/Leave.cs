@@ -111,7 +111,7 @@ return JSON.stringify({u,y:Math.round(scrollY)})})()";
             if (tab == null || !Tabs.Contains(tab) || !parting.Add(tab)) return;
             try
             {
-                if (tab.Blank && Tabs.Count == 1 && !tab.Private) { Close(); return; } // nothing left but an empty tab
+                if (tab.Empty && Tabs.Count == 1 && !tab.Private) { Close(); return; } // nothing left but an empty tab
                 var m = await Parting(tab);
                 await Task.Yield(); // out of the engine's own call, or it says nothing more while a question is up
                 if (!Tabs.Contains(tab)) return;

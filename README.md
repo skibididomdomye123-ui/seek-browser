@@ -40,6 +40,8 @@ Hold any empty part of the window to move it: the strip above the page, the colu
 
 ## Language
 
+The first time it opens, Seek asks for the language, the look, the search engine and whether to bring bookmarks over. Type `seek://setup` to have those choices again.
+
 English and Vietnamese (Settings → General). The words are in `ui/vi.txt`.
 
 ## Reading mode

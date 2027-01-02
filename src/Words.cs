@@ -119,7 +119,7 @@ namespace Seek
 
         public void CloseEmpty()
         {
-            var empty = Here.Where(t => t.Blank && t.Split == null).ToList();
+            var empty = Here.Where(t => t.Empty && t.Split == null).ToList();
             if (empty.Count == Here.Count()) empty.Remove(empty.Contains(Active) ? Active : empty.LastOrDefault());
             foreach (var t in empty.OrderBy(t => t == Active)) Close(t, true);
             Push();

@@ -83,6 +83,7 @@ namespace Seek
             new Command("zoomOut", "Zoom Out", "Ctrl+-", w => w.Zoom(1 / 1.1)),
             new Command("zoomReset", "Actual Size", "Ctrl+0", w => w.Zoom(0)),
             new Command("inspect", "Web Inspector", "Ctrl+Alt+I", w => { if (w.Active.Core != null) w.Active.Core.OpenDevToolsWindow(); }),
+            new Command("setup", "Set up Seek", null, w => w.OpenSetup()),
             new Command("settings", "Settings", "Ctrl+,", w => w.OpenSettings()),
         };
         static Dictionary<string, Command> byKey = new Dictionary<string, Command>();
@@ -161,9 +162,9 @@ namespace Seek
 
         public void Edit()
         {
-            if (Active.Blank) { shell.Page.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); Tell(new { t = "field" }); return; }
+            if (Active.Empty) { shell.Page.MoveFocus(CoreWebView2MoveFocusReason.Programmatic); Tell(new { t = "field" }); return; }
             if (Over.Visible && Over.View == "omni") { Over.Shut(); FocusPage(); return; }
-            Over.Open("omni", new { url = Active.Url, engine = Address.EngineName, glyph = App.Store.Prefs.glyph }, 560);
+            Over.Open("omni", new { url = Active.Setup ? "seek://setup" : Active.Url, engine = Address.EngineName, glyph = App.Store.Prefs.glyph }, 560);
         }
 
         public void Reload(bool origin)
@@ -370,7 +371,7 @@ namespace Seek
             Text = Active.Label + " — " + App.Name;
             var inset = WindowState == FormWindowState.Maximized || full != null ? 0 : Edge;
             var p = App.Store.Prefs; var rects = Rects(); var panes = Panes; var c = Card();
-            var home = Active.Blank ? App.Store.Bookmarks.Take(8).ToList() : null;
+            var home = Active.Empty ? App.Store.Bookmarks.Take(8).ToList() : null;
             if (home != null && !Active.Private) { var had = new HashSet<string>(home.Select(b => Address.Host(b.url))); home.AddRange(Often().Where(b => had.Add(Address.Host(b.url))).Take(12 - home.Count)); }
             Tell(new
             {
@@ -382,7 +383,7 @@ namespace Seek
                 spaces = App.Store.Spaces, space = SpaceId, pins = Here.Where(t => t.Pinned).Select(Row), tabs = Here.Where(t => !t.Pinned).Select(Row),
                 playing = Tabs.Where(t => t != Active && t.Audible).Select(Row),
                 back = Active.CanBack, forward = Active.CanForward, loading = Active.Loading, web = Address.IsWeb(Active.Url), blocked = Active.Blocked, paused = App.Store.Paused.Contains(Active.SiteHost) || !p.block,
-                marked = App.Store.Bookmarks.Any(b => b.url == Active.Url), priv = Active.Private, blank = Active.Blank, active = Active.Id, hiding = Hiding != null, reading = Active.Reading,
+                marked = App.Store.Bookmarks.Any(b => b.url == Active.Url), priv = Active.Private, blank = Active.Blank, setup = Active.Setup ? Choices() : null, active = Active.Id, hiding = Hiding != null, reading = Active.Reading,
                 engine = Address.EngineName, loot = Downloads.Progress, lootAny = App.Store.Loot.Count > 0, exts = App.Store.Extensions.Count,
                 toast = Store.Now - toastAt < 2600 ? toast : null, toastAt,
                 keys = new { back = Command.Get("back").Keys, forward = Command.Get("forward").Keys, reload = Command.Get("reload").Keys, newTab = Command.Get("newTab").Keys, downloads = Command.Get("downloads").Keys, settings = Command.Get("settings").Keys },
@@ -427,6 +428,7 @@ namespace Seek
                     case "pause": if (tab != null && tab.Core != null) await tab.Core.ExecuteScriptAsync(Scripts.Pause); break;
                     case "ask": Omni.Ask(this, m); break;
                     case "go": Chose(m); break;
+                    case "setup": Setting(m); break;
                     case "find": Find(S(m, "q"), I(m, "step")); break;
                     case "set": Set(S(m, "key"), m["value"]); break;
                     case "act": await Act(m); break;
@@ -452,10 +454,11 @@ namespace Seek
             if (Over.Visible) Over.Shut();
             if (kind == "sum") { Copy(value, "Copied"); return; }
             if (kind == "command") { Do(Command.Get(value)); return; }
-            if (kind == "tab") { var t = Tabs.FirstOrDefault(x => x.Id == value); if (Active.Blank && t != null && t != Active && Here.Count() > 1) { var blank = Active; Show(t); Close(blank); } else Show(t); return; }
+            if (kind == "tab") { var t = Tabs.FirstOrDefault(x => x.Id == value); if (Active.Empty && t != null && t != Active && Here.Count() > 1) { var blank = Active; Show(t); Close(blank); } else Show(t); return; }
             var url = kind == "url" ? value : kind == "search" ? Address.Search(value) : Address.Go(value);
             if (url == null) return;
-            if (inNew && !Active.Blank) { OpenTab(url, true, Active.Private); return; }
+            if (Address.IsSetup(url)) { OpenSetup(); return; }
+            if (inNew && !Active.Empty) { OpenTab(url, true, Active.Private); return; }
             // A pin stays on its own site; anywhere else opens beside it.
             if (Active.Pinned && Address.Site(Address.Host(url)) != Address.Site(Address.Host(Active.Home))) { OpenTab(url, true); return; }
             var tab = Active; tab.Go(url); Show(tab);
@@ -488,7 +491,7 @@ namespace Seek
                 foreach (var s in App.Store.Spaces.Where(s => s.id != t.SpaceId && !t.Private)) { var to = s; add(L.F("Move to {0}", to.name), () => { Unsplit(t); var next = t == Active ? Next(t) : null; t.SpaceId = to.id; if (t == Active) { if (next != null) Show(next); else NewTab(); } Arrange(); Push(); App.Store.Touch(); }); }
                 line();
                 add(t.Pinned ? "Remove" : "Close", () => Leave(t, true));
-                if (Here.Count(x => x.Blank) > 1) add("Close Empty Tabs", CloseEmpty);
+                if (Here.Count(x => x.Empty) > 1) add("Close Empty Tabs", CloseEmpty);
                 if (!t.Pinned) add("Close others", () => LeaveAll(Here.Where(x => x != t && !x.Pinned).ToList()));
                 if (!t.Pinned) add("Close below", () => LeaveAll(Here.Where(x => !x.Pinned).SkipWhile(x => x != t).Skip(1).ToList()));
             }

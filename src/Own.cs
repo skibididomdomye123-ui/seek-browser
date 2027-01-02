@@ -374,6 +374,7 @@ namespace Seek
                     }); e.AccessibleName = L.T("Search engine");
                     Line("Search engine", null, e);
                     if (p.engine == "custom") { var f = new Field("Custom engine", "https://example.com/search?q=%s", p.customEngine, wide, S); f.Box.Leave += (a, b) => For.Set("customEngine", f.Box.Text); f.Box.TextChanged += (a, b) => p.customEngine = f.Box.Text; Line(null, null, f); }
+                    Line("Set up Seek", "The choices from the first time, again.", Small("Open", () => { var w = For; w.OpenSettings(); w.OpenSetup(); }));
                     Line("Default browser", Defaults.Ours ? "Links from other apps open in Seek." : "Windows asks you to choose it in its own settings.", Small("Choose", () => Act("default")));
                     Line("Suggestions from your search engine", "Sends it what you type, except in private tabs.", Sw("suggest", "Suggestions from your search engine"));
                     Line("Fill in addresses as you type", null, Sw("fill", "Fill in addresses as you type"));
