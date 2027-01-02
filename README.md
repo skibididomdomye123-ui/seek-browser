@@ -72,7 +72,9 @@ Settings, the menu and finding on a page are drawn by Seek itself, without the e
 
 ## Blocking ads
 
-The engine stops ads and trackers by itself, from Seek's own short list and from [EasyList and EasyPrivacy](https://easylist.to/). Seek fetches those two from easylist.to a few seconds after it first opens and again every four days, while blocking is on; nothing about you goes with the request. They are their authors' work (GPLv3 or CC BY-SA 3.0) and are not part of this repository. Private tabs, where the engine runs no extensions, use the short list only. Ads inside YouTube's own videos need more than this: Settings → Browsing adds uBlock Origin Lite.
+The engine stops ads and trackers by itself, from Seek's own short list and from [EasyList and EasyPrivacy](https://easylist.to/). Seek fetches those two from easylist.to a few seconds after it first opens and again every four days, while blocking is on; nothing about you goes with the request. They are their authors' work (GPLv3 or CC BY-SA 3.0) and are not part of this repository. Private tabs, where the engine runs no extensions, use the short list only. What the lists hide on one site only is hidden there too, and where they leave something alone, so does Seek.
+
+YouTube sends its ads from its own address, inside the answer that describes the video. Seek takes them out of that answer before the player reads it, in videos, Shorts and embedded players. YouTube then often makes the player wait before the video starts, mostly four to ten seconds; that wait is its server's and can't be skipped. YouTube changes how it does this from time to time, so an ad may come back until Seek is updated. For still more, Settings → Browsing adds uBlock Origin Lite.
 
 ## Updates
 

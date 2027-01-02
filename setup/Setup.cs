@@ -16,8 +16,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek Browser Setup")]
 [assembly: AssemblyProduct("Seek Browser")]
 [assembly: AssemblyDescription("Installs Seek Browser for you, with anything of Microsoft's it needs")]
-[assembly: AssemblyVersion("1.0.5.0")]
-[assembly: AssemblyFileVersion("1.0.5.0")]
+[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyFileVersion("1.0.6.0")]
 
 /// Puts Seek in place for the person running it: no administrator, nothing outside their own folders.
 /// What Seek stands on, .NET Framework 4.8 and the WebView2 Runtime, comes from Microsoft if it is missing.

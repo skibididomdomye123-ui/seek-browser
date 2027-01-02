@@ -135,7 +135,7 @@ namespace Seek
                 if (!Private && !e.IsNewDocument) App.Store.Visited(Url, core.DocumentTitle, true);
                 Window.Push();
             };
-            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.Push(); };
+            core.ContentLoading += (s, e) => { if (!mine()) return; Loading = true; Window.Push(); Tidy(); };
             core.DocumentTitleChanged += (s, e) =>
             {
                 if (!mine()) return;
@@ -200,6 +200,13 @@ namespace Seek
         }
 
         bool readOn;
+
+        /// What the lists hide on this site alone. Nothing has been drawn yet when it goes on.
+        async void Tidy()
+        {
+            try { var host = Address.Host(Core.Source); var css = await Shield.For(host); if (css != "" && Core != null) await Core.ExecuteScriptAsync(Scripts.Tidy(host, css)); }
+            catch (Exception x) { App.Log(x); }
+        }
 
         async void Dress(string url)
         {

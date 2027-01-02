@@ -237,7 +237,8 @@ namespace Seek
             var tab = Add(new Tab { Url = s.url, Title = s.title, Name = s.name, Pinned = s.pinned, Home = s.home, SpaceId = App.Store.Spaces.Any(x => x.id == s.space) ? s.space : SpaceId }, null);
             if (s.place > 0 && s.place <= Tabs.Count) { Tabs.Remove(tab); Tabs.Insert(s.place - 1, tab); } // where it was
             tab.Return(s.trail, s.y);
-            if (!quiet) Show(tab);
+            var empty = Active; // it takes the place of the empty tab it was asked for from
+            if (!quiet) { Show(tab); if (empty != null && empty != tab && empty.Empty && empty.Split == null && empty.Private == tab.Private && empty.SpaceId == tab.SpaceId) Close(empty, true); }
         }
 
         public void Step(int by)

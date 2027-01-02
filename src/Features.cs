@@ -29,6 +29,10 @@ namespace Seek
         public const string FloatPlaying = "(async()=>{const v=[...document.querySelectorAll('video')].find(v=>!v.paused&&!v.ended&&!v.muted&&v.videoWidth&&v.clientWidth>200);if(v&&!document.pictureInPictureElement){await v.requestPictureInPicture();return 'out'}return 'none'})()";
         public const string Unfloat = "(async()=>{if(document.pictureInPictureElement)await document.exitPictureInPicture();return 'in'})()";
         public const string Pause = "document.querySelectorAll('video,audio').forEach(m=>m.pause())";
+        public static string Tidy(string host, string css)
+        {
+            return "((h,c)=>{if(location.hostname.replace(/^www\\./,'')!==h)return;const s=new CSSStyleSheet();s.replaceSync(c);const put=()=>{try{if(!document.adoptedStyleSheets.includes(s))document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(e){}};put();document.addEventListener('DOMContentLoaded',put);addEventListener('load',put)})(" + Store.Write(host) + "," + Store.Write(css) + ")";
+        }
         public static string Wear()
         {
             var s = App.Store; var sites = new Dictionary<string, string>();

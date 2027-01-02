@@ -27,7 +27,7 @@ namespace Seek
         static readonly string from = Environment.GetEnvironmentVariable("SEEK_LISTS") ?? "https://easylist.to/easylist/";
         static readonly TimeSpan age = TimeSpan.FromDays(4);
 
-        public const string Cosmetic = "ins.adsbygoogle,[id^=\"google_ads_iframe\"],[id^=\"div-gpt-ad\"],[id^=\"taboola-\"],.OUTBRAIN,.trc_rbox_container,amp-ad,.adsbox,.textads,.banner-ads,.banner_ads,.afs_ads,.ad-zone,.ad-space{display:none!important}\n";
+        public const string Cosmetic = "ins.adsbygoogle,[id^=\"google_ads_iframe\"],[id^=\"div-gpt-ad\"],[id^=\"taboola-\"],.OUTBRAIN,.trc_rbox_container,amp-ad,.adsbox,.textads,.banner-ads,.banner_ads,.afs_ads,.ad-zone,.ad-space,[id^=\"adnzone_\"],[id^=\"nativezone_\"],[id^=\"admzone\"],iframe[src^=\"https://quangcao.\"]{display:none!important}\n";
 
         static Task fitted; static bool without;
 
@@ -43,6 +43,7 @@ namespace Seek
                 if (!without) { await Count(tab, core); return; }
             }
             core.WebResourceRequested += Check(tab);
+            if (App.Store.Prefs.block && !App.Store.Paused.Contains("youtube.com")) await core.AddScriptToExecuteOnDocumentCreatedAsync(App.Resource("video.js"));
             foreach (var h in hosts) core.AddWebResourceRequestedFilter("*://*" + h + "/*", CoreWebView2WebResourceContext.All, CoreWebView2WebResourceRequestSourceKinds.All);
         }
 
@@ -150,8 +151,12 @@ namespace Seek
             var lists = File.Exists(In("lists.json")) && File.Exists(In("hide.css"));
             Func<string, string> set = id => "{\"id\":\"" + id + "\",\"enabled\":true,\"path\":\"" + id + ".json\"}";
             var plain = paused.Concat(lists && File.Exists(In("plain.txt")) ? File.ReadAllLines(In("plain.txt")) : new string[0]).Distinct().Select(h => "*://*." + h + "/*").ToList();
+            File.WriteAllText(In("video.js"), App.Resource("video.js"));
+            var scripts = new List<string>();
+            if (!paused.Contains("youtube.com")) scripts.Add("{\"matches\":[\"*://*.youtube.com/*\",\"*://*.youtube-nocookie.com/*\"],\"js\":[\"video.js\"],\"world\":\"MAIN\",\"all_frames\":true,\"run_at\":\"document_start\"}");
+            if (lists) scripts.Add("{\"matches\":[\"http://*/*\",\"https://*/*\"]," + (plain.Count == 0 ? "" : "\"exclude_matches\":" + Array(plain) + ",") + "\"css\":[\"hide.css\"],\"run_at\":\"document_start\"}");
             File.WriteAllText(In("manifest.json"), "{\"manifest_version\":3,\"name\":\"" + Called + "\",\"version\":\"1\",\"permissions\":[\"declarativeNetRequest\"],\"host_permissions\":[\"<all_urls>\"]"
-                + (lists ? ",\"content_scripts\":[{\"matches\":[\"http://*/*\",\"https://*/*\"]," + (plain.Count == 0 ? "" : "\"exclude_matches\":" + Array(plain) + ",") + "\"css\":[\"hide.css\"],\"run_at\":\"document_start\"}]" : "")
+                + (scripts.Count > 0 ? ",\"content_scripts\":[" + string.Join(",", scripts) + "]" : "")
                 + ",\"declarative_net_request\":{\"rule_resources\":[" + set("own") + "," + set("paused") + (lists ? "," + set("lists") : "") + "]}}");
         }
 
@@ -167,7 +172,7 @@ namespace Seek
             {
                 try
                 {
-                    if (App.Store.Prefs.block && (!File.Exists(In("lists.json")) || DateTime.UtcNow - File.GetLastWriteTimeUtc(In("lists.json")) > age))
+                    if (App.Store.Prefs.block && (!File.Exists(In("lists.json")) || !File.Exists(In("sites.txt")) || DateTime.UtcNow - File.GetLastWriteTimeUtc(In("lists.json")) > age))
                     {
                         // Reading the lists takes a good deal of memory, and Windows never got all of it back from a
                         // Seek that went on running. So another one does it, and is gone with everything it took.
@@ -213,27 +218,50 @@ namespace Seek
                     all.AddRange(text.Split('\n'));
                 }
             }
-            string rules, hide; List<string> plain;
-            Translate(all, out rules, out hide, out plain);
+            string rules, hide; List<string> plain; Dictionary<string, string> sites;
+            Translate(all, out rules, out hide, out plain, out sites);
             Directory.CreateDirectory(Folder);
             File.WriteAllText(In("hide.css"), hide);
             File.WriteAllLines(In("plain.txt"), plain);
+            File.WriteAllLines(In("sites.txt"), sites.Select(s => s.Key + "\t" + s.Value));
             File.WriteAllText(In("lists.json"), rules); // last: with it there the others are too
         }
 
         static readonly Dictionary<string, string> kinds = new Dictionary<string, string> { { "script", "script" }, { "image", "image" }, { "stylesheet", "stylesheet" }, { "xmlhttprequest", "xmlhttprequest" }, { "subdocument", "sub_frame" }, { "ping", "ping" }, { "websocket", "websocket" }, { "media", "media" }, { "font", "font" }, { "object", "object" }, { "other", "other" } };
 
+        /// A bracket left open would take every rule after it along.
+        static bool Sound(string selector)
+        {
+            var open = 0; var quote = '\0';
+            for (var i = 0; i < selector.Length; i++)
+            {
+                var c = selector[i];
+                if (c == '\\') { i++; continue; }
+                if (quote != '\0') { if (c == quote) quote = '\0'; continue; }
+                if (c == '"' || c == '\'') quote = c; else if (c == '(' || c == '[') open++; else if (c == ')' || c == ']') { if (--open < 0) return false; } else if (c == '{' || c == '}' || c == '\t' || c == '/' && i + 1 < selector.Length && selector[i + 1] == '*') return false;
+            }
+            return open == 0 && quote == '\0';
+        }
+
         /// From the lists' own way of writing to the engine's. What has no like there is left out.
-        public static void Translate(IEnumerable<string> lines, out string rules, out string hide, out List<string> plain)
+        public static void Translate(IEnumerable<string> lines, out string rules, out string hide, out List<string> plain, out Dictionary<string, string> sites)
         {
             var any = new HashSet<string>(); var third = new HashSet<string>(); var bare = new HashSet<string>();
-            var css = new StringBuilder(); var o = new StringBuilder("["); var id = 10;
+            var of = new Dictionary<string, StringBuilder>(); var css = new StringBuilder(); var plainly = new List<string>(); var o = new StringBuilder("["); var id = 10;
             foreach (var raw in lines)
             {
                 var l = raw.Trim();
                 if (l == "" || l[0] == '!' || l[0] == '[') continue;
-                if (l.StartsWith("##")) { if (l.IndexOfAny(new[] { '{', '}' }) < 0 && !l.Contains("/*")) css.Append(l, 2, l.Length - 2).Append("{display:none!important}\n"); continue; }
-                if (l.Contains("##") || l.Contains("#@#") || l.Contains("#?#") || l.Contains("#$#")) continue; // for one site only
+                if (l.StartsWith("##")) { if (Regex.IsMatch(l, @"^##[.#][A-Za-z_][\w-]*$")) plainly.Add(l.Substring(2)); else if (Sound(l)) css.Append(l, 2, l.Length - 2).Append("{display:none!important}\n"); continue; }
+                var own = Regex.Match(l, @"^([a-z0-9.,-]+)#(@?)#(.+)$");
+                if (own.Success)
+                {
+                    // For some sites only: hidden there, or left alone there though hidden elsewhere.
+                    var what = own.Groups[3].Value; if (!Sound(what) || what[0] == '+' || what[0] == '^' || what.Contains(":-abp")) continue;
+                    foreach (var h in own.Groups[1].Value.Split(',')) { StringBuilder b; if (!of.TryGetValue(h, out b)) of[h] = b = new StringBuilder(); b.Append(what).Append(own.Groups[2].Value == "@" ? "{display:revert!important}" : "{display:none!important}"); }
+                    continue;
+                }
+                if (l.Contains("##") || l.Contains("#@#") || l.Contains("#?#") || l.Contains("#$#")) continue;
                 var allow = l.StartsWith("@@"); if (allow) l = l.Substring(2);
                 var opts = new string[0];
                 var at = Regex.Match(l, @"\$(~?[a-z][a-z0-9-]*(=[^,]*)?(,~?[a-z][a-z0-9-]*(=[^,]*)?)*)$");
@@ -278,7 +306,38 @@ namespace Seek
             var n1 = 1;
             foreach (var s in new[] { any, third })
                 if (s.Count > 0) o.Append(o.Length > 1 ? ",\n" : "").Append("{\"id\":").Append(n1++).Append(",\"priority\":10,\"action\":{\"type\":\"block\"},\"condition\":{").Append(s == third ? "\"domainType\":\"thirdParty\"," : "").Append("\"requestDomains\":").Append(Array(s)).Append("}}");
-            rules = o.Append("]").ToString(); hide = css.ToString(); plain = bare.ToList();
+            // Names alone are never a mistake, so they can share a rule: that is a third less for every page to hold.
+            for (var i = 0; i < plainly.Count; i += 400) css.Append(string.Join(",", plainly.Skip(i).Take(400))).Append("{display:none!important}\n");
+            rules = o.Append("]").ToString(); hide = css.ToString(); plain = bare.ToList(); sites = of.ToDictionary(s => s.Key, s => s.Value.ToString());
+        }
+
+        /// The lists may be arriving at this very moment, so the file is shared with whoever writes it.
+        static IEnumerable<string> Lines(string path)
+        {
+            if (!File.Exists(path)) yield break;
+            using (var r = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))) { string l; while ((l = r.ReadLine()) != null) yield return l; }
+        }
+
+        static readonly Dictionary<string, string> looked = new Dictionary<string, string>(); static DateTime read;
+        /// What the lists hide on that one site. Read from the disk as it is needed: half a megabyte nobody has to hold.
+        public static async Task<string> For(string host)
+        {
+            if (!App.Store.Prefs.block || host == "" || App.Store.Paused.Contains(host)) return "";
+            var now = File.GetLastWriteTimeUtc(In("sites.txt")); if (now != read || looked.Count > 60) { looked.Clear(); read = now; }
+            string css; if (looked.TryGetValue(host, out css)) return css;
+            css = await Task.Run(() =>
+            {
+                var found = new StringBuilder();
+                // Seek's own first: frames some newspapers leave standing empty.
+                foreach (var l in App.Resource("sites.txt").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Concat(Lines(In("sites.txt"))))
+                {
+                    var t = l.IndexOf('\t'); if (t < 1 || t > host.Length || !host.EndsWith(t == l.Length ? l : l.Substring(0, t), StringComparison.Ordinal)) continue;
+                    if (t == host.Length || host[host.Length - t - 1] == '.') found.Append(l, t + 1, l.Length - t - 1);
+                }
+                return found.ToString();
+            });
+            if (File.GetLastWriteTimeUtc(In("sites.txt")) == now) looked[host] = css; // else it was being written just then
+            return css;
         }
     }
 

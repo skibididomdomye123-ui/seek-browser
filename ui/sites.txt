@@ -1,0 +1,6 @@
+tuoitre.vn	#LeaderBoardTop{display:none!important}
+kenh14.vn	.khw-adk14-wrapper{display:none!important}
+cafef.vn	.bannertop,.banner-bottom,.js-ads-rsv{display:none!important}
+thanhnien.vn	.super-masthead,.section__topbanner,.section__qadd{display:none!important}
+dantri.com.vn	.ads-masthead{display:none!important}
+soha.vn	#admWrapsite>div:has([id="1admzone"]){display:none!important}
