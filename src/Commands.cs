@@ -21,7 +21,7 @@ namespace Seek
             new Command("newPrivate", "New Private Tab", "Ctrl+Shift+N", w => w.NewTab(true)),
             new Command("address", "Open Address", "Ctrl+L", w => w.Edit()),
             new Command("switch", "Search Tabs", "Ctrl+K", w => w.Panels("tabs")),
-            new Command("close", "Close Tab", "Ctrl+W", w => w.Close(w.Active)),
+            new Command("close", "Close Tab", "Ctrl+W", w => w.Leave(w.Active)),
             new Command("closeWindow", "Close Window", "Ctrl+Shift+W", w => w.Close()),
             new Command("reopen", "Reopen Closed Tab", "Ctrl+Shift+T", w => w.Reopen()),
             new Command("closed", "Recently Closed", null, w => w.ShowClosed()),
@@ -83,7 +83,7 @@ namespace Seek
             new Command("zoomOut", "Zoom Out", "Ctrl+-", w => w.Zoom(1 / 1.1)),
             new Command("zoomReset", "Actual Size", "Ctrl+0", w => w.Zoom(0)),
             new Command("inspect", "Web Inspector", "Ctrl+Alt+I", w => { if (w.Active.Core != null) w.Active.Core.OpenDevToolsWindow(); }),
-            new Command("settings", "Settings", "Ctrl+,", w => w.Panels("settings")),
+            new Command("settings", "Settings", "Ctrl+,", w => w.OpenSettings()),
         };
         static Dictionary<string, Command> byKey = new Dictionary<string, Command>();
         /// Puts every command on its keys: the ones chosen in Settings, or its own.
@@ -128,7 +128,7 @@ namespace Seek
 
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData) { return Press((uint)(keyData & Keys.KeyCode)) || base.ProcessCmdKey(ref msg, keyData); }
 
-        bool Press(uint vk)
+        public bool Press(uint vk)
         {
             bool ctrl = Native.Down(0x11), shift = Native.Down(0x10), alt = Native.Down(0x12);
             // AltGr is Ctrl+Alt to Windows, and a letter to whoever pressed it.
@@ -147,12 +147,12 @@ namespace Seek
             return true;
         }
 
-        static readonly HashSet<string> Opens = new HashSet<string> { "address", "switch", "closed", "memory", "hidden", "style", "site", "bookmarks", "history", "downloads", "extensions", "clear", "settings", "newSpace" };
+        static readonly HashSet<string> Opens = new HashSet<string> { "address", "switch", "closed", "memory", "hidden", "style", "site", "bookmarks", "history", "downloads", "extensions", "clear", "newSpace" };
         public void Do(Command c)
         {
             if (c == null || Active == null) return;
             // The same again puts away what it opened.
-            if (Over != null && Over.Visible && !Over.Stays) { Over.Shut(); if (Over.From == c.Id) { FocusPage(); return; } }
+            if (Over != null && Over.Visible) { Over.Shut(); if (Over.From == c.Id) { FocusPage(); return; } }
             if (Over != null) Over.From = Opens.Contains(c.Id) ? c.Id : null;
             try { c.Run(this); } catch (Exception x) { App.Log(x); Toast(x.Message); }
         }
@@ -175,14 +175,14 @@ namespace Seek
 
         public void Pane(int by) { var p = Panes; if (p.Count > 1) { Show(p[(p.IndexOf(Active) + by + p.Count) % p.Count]); } }
 
-        public async void Read()
+        public async void Read(Tab tab = null, bool quiet = false)
         {
-            if (!Web) return;
+            if (tab == null) { if (!Web) return; tab = Active; }
             try
             {
-                var said = await Active.Core.ExecuteScriptAsync(Scripts.Reader(App.Dark));
-                Active.Reading = said == "\"on\"";
-                if (said == "\"none\"") Toast("There's no article to read here");
+                var said = await tab.Core.ExecuteScriptAsync(Scripts.Reader(App.Dark));
+                tab.Reading = said == "\"on\"" || said == "\"front\"";
+                if (said == "\"none\"" && !quiet) Toast("There's no article to read here");
                 Push();
             }
             catch (Exception x) { App.Log(x); }
@@ -200,7 +200,8 @@ namespace Seek
             if (!Web || !Address.IsWeb(Active.Url)) return;
             if (Hiding != null) { StopHiding(); Push(); return; }
             Hiding = Active; Push();
-            await Active.Core.ExecuteScriptAsync(Scripts.Hide);
+            List<Veil> had;
+            await Active.Core.ExecuteScriptAsync(Scripts.Hide(App.Store.Hidden.TryGetValue(Active.SiteHost, out had) ? had : new List<Veil>()));
         }
         void StopHiding() { var t = Hiding; Hiding = null; if (t != null && t.Core != null) t.Core.ExecuteScriptAsync("window.__seekHide&&window.__seekHide()"); }
 
@@ -221,28 +222,37 @@ namespace Seek
                 var f = Active.Core.Find;
                 if (words != null)
                 {
-                    finding = words;
-                    if (words == "") { f.Stop(); Over.Tell(new { t = "found", n = 0, at = 0 }); return; }
-                    var o = App.Env.CreateFindOptions();
-                    o.FindTerm = words; o.ShouldHighlightAllMatches = true; o.SuppressDefaultFindDialog = true;
-                    f.Stop();
-                    f.MatchCountChanged -= Counted; f.ActiveMatchIndexChanged -= Counted;
-                    f.MatchCountChanged += Counted; f.ActiveMatchIndexChanged += Counted;
-                    await f.StartAsync(o);
-                    Counted(f, null);
+                    finding = words; again = true;
+                    if (searching) return; // one at a time, and the last words typed win
+                    searching = true;
+                    try
+                    {
+                        while (again)
+                        {
+                            again = false; f.Stop();
+                            if (finding == "") continue;
+                            var o = App.Env.CreateFindOptions();
+                            o.FindTerm = finding; o.ShouldHighlightAllMatches = true; o.SuppressDefaultFindDialog = true;
+                            f.MatchCountChanged -= Counted; f.ActiveMatchIndexChanged -= Counted;
+                            f.MatchCountChanged += Counted; f.ActiveMatchIndexChanged += Counted;
+                            await f.StartAsync(o);
+                            Counted(f, null);
+                        }
+                    }
+                    finally { searching = false; }
                 }
                 else if (string.IsNullOrEmpty(finding)) Panels("find");
                 else if (step > 0) f.FindNext(); else f.FindPrevious();
             }
             catch (Exception x) { App.Log(x); }
         }
-        string finding;
-        void Counted(object s, object e) { var f = (CoreWebView2Find)s; Over.Tell(new { t = "found", n = f.MatchCount, at = f.ActiveMatchIndex }); }
+        string finding; bool searching, again;
+        void Counted(object s, object e) { var f = (CoreWebView2Find)s; if (finder != null) finder.Found(f.MatchCount, f.ActiveMatchIndex); }
 
         public void Copy(string text, string said = "Address copied") { if (string.IsNullOrEmpty(text)) return; try { Clipboard.SetText(text); Toast(said); } catch (Exception) { Toast("The clipboard is busy"); } }
         public void PasteAndGo() { string t = ""; try { t = Clipboard.GetText(); } catch (Exception) { } var u = Address.Go(Regex.Replace(t, @"\s+", " ")); if (u != null) { if (Active.Pinned) OpenTab(u, true); else { Active.Go(u); Show(Active); } } }
         public void Mute(Tab t) { if (t == null) return; t.Muted = !t.Muted; if (t.Core != null) t.Core.IsMuted = t.Muted; Push(); }
-        public void Zoom(double by) { if (Web) Active.Page.ZoomFactor = by == 0 ? 1 : Math.Max(.3, Math.Min(4, Active.Page.ZoomFactor * by)); Toast(Web ? Math.Round(Active.Page.ZoomFactor * 100) + "%" : ""); }
+        public void Zoom(double by) { if (Web) Active.Zoom(by == 0 ? 1 : Math.Max(.3, Math.Min(4, Active.Page.ZoomFactor * by))); Toast(Web ? Math.Round(Active.Page.ZoomFactor * 100) + "%" : ""); }
 
         public void Bookmark(Tab t)
         {
@@ -321,11 +331,11 @@ namespace Seek
 
         // ---- Speaking with the column
 
-        public void Tell(object o) { if (shellReady && shell.Page != null) try { shell.Page.CoreWebView2.PostWebMessageAsJson(Store.Write(o)); } catch (Exception) { } }
+        public bool Tell(object o) { if (shellReady && shell.Page != null) try { shell.Page.CoreWebView2.PostWebMessageAsJson(Store.Write(o)); return true; } catch (Exception) { } return false; }
         public void Mark(string host, string data) { drawn.Add(host); Tell(new { t = "icon", host, data }); }
         /// That site has a new icon: it is handed over again where it is next shown.
         public void Remark(string host) { drawn.Remove(host); if (Over != null) Over.Remark(host); Push(); }
-        public void Toast(string text) { if (string.IsNullOrEmpty(text)) return; toast = L.T(text); toastAt = Store.Now; Push(); }
+        public void Toast(string text) { if (string.IsNullOrEmpty(text)) return; if (App.Store.Prefs.fold || full != null || !App.Store.Prefs.sidebar) { Say(L.T(text), null, null); return; } toast = L.T(text); toastAt = Store.Now; Push(); }
         public void DownloadMoved() { Push(); if (Over != null && Over.View == "downloads") Panels("downloads"); }
 
         double pushedAt;
@@ -366,7 +376,7 @@ namespace Seek
             {
                 icons = App.Store.Fresh(Tabs.Select(t => t.SiteHost).Concat(home == null ? new string[0] : home.Select(b => Address.Host(b.url))), drawn),
                 t = "state", alone = Tabs.Count == 1, dark = App.Dark, frame = Tint.Hex(Frame), mode = p.sidebar ? "side" : "top", fold = p.fold, width = p.width - inset, glyph = p.glyph, meter = p.meter,
-                front = Form.ActiveForm == this || Form.ActiveForm != null && Form.ActiveForm == Over, max = WindowState == FormWindowState.Maximized,
+                front = InFront, max = WindowState == FormWindowState.Maximized,
                 card = new { x = c.X - inset, y = c.Y - inset, w = c.Width, h = c.Height },
                 panes = panes.Select((t, i) => new { id = t.Id, blank = t.Url == "", x = rects[Math.Min(i, rects.Count - 1)].X - inset, w = rects[Math.Min(i, rects.Count - 1)].Width, on = t == Active }),
                 spaces = App.Store.Spaces, space = SpaceId, pins = Here.Where(t => t.Pinned).Select(Row), tabs = Here.Where(t => !t.Pinned).Select(Row),
@@ -375,7 +385,7 @@ namespace Seek
                 marked = App.Store.Bookmarks.Any(b => b.url == Active.Url), priv = Active.Private, blank = Active.Blank, active = Active.Id, hiding = Hiding != null, reading = Active.Reading,
                 engine = Address.EngineName, loot = Downloads.Progress, lootAny = App.Store.Loot.Count > 0, exts = App.Store.Extensions.Count,
                 toast = Store.Now - toastAt < 2600 ? toast : null, toastAt,
-                keys = new { back = Command.Get("back").Keys, forward = Command.Get("forward").Keys, reload = Command.Get("reload").Keys, newTab = Command.Get("newTab").Keys, downloads = Command.Get("downloads").Keys },
+                keys = new { back = Command.Get("back").Keys, forward = Command.Get("forward").Keys, reload = Command.Get("reload").Keys, newTab = Command.Get("newTab").Keys, downloads = Command.Get("downloads").Keys, settings = Command.Get("settings").Keys },
                 home = home == null ? null : home.Select(b => new { b.url, title = b.title, host = Address.Host(b.url) })
             });
         }
@@ -396,11 +406,11 @@ namespace Seek
                 if (m.ContainsKey("held") && Over != null && Over.From == (id ?? "menu") && Store.Now - Over.ShutAt < I(m, "held") + 300) { Over.ShutAt = 0; return; }
                 switch (S(m, "a"))
                 {
-                    case "down": if (Over != null && Over.Visible && !Over.Stays) Over.Shut(); break;
-                    case "ready": shellReady = true; drawn.Clear(); State(); Tell(new { t = "panel", html = App.Page("panel.html") }); if (Active != null && Active.Blank) FocusPage(); break;
+                    case "down": if (Over != null && Over.Visible) Over.Shut(); break;
+                    case "ready": shellReady = true; drawn.Clear(); State(); Over.Again(); if (Active != null && Active.Blank) FocusPage(); break;
                     case "do": Do(Command.Get(id)); break;
                     case "show": if (tab == Active && tab != null && !tab.Blank) Edit(); else Show(tab); break;
-                    case "close": Close(tab); break;
+                    case "close": Leave(tab); break;
                     case "move": Move(tab, S(m, "before"), Convert.ToBoolean(m["pinned"])); break;
                     case "drag": Haul(); break;
                     case "tear": Tear(tab, I(m, "dx"), I(m, "dy"), true); break;
@@ -412,7 +422,7 @@ namespace Seek
                         else if (id == "min") WindowState = FormWindowState.Minimized;
                         else WindowState = WindowState == FormWindowState.Maximized ? FormWindowState.Normal : FormWindowState.Maximized;
                         break;
-                    case "menu": Over.From = m.ContainsKey("what") ? null : "menu"; Menu(m, tab); break;
+                    case "menu": if (Over.Visible) Over.Shut(); Over.From = m.ContainsKey("what") ? null : "menu"; Menu(m, tab); break;
                     case "mute": Mute(tab); break;
                     case "pause": if (tab != null && tab.Core != null) await tab.Core.ExecuteScriptAsync(Scripts.Pause); break;
                     case "ask": Omni.Ask(this, m); break;
@@ -477,10 +487,10 @@ namespace Seek
                 line();
                 foreach (var s in App.Store.Spaces.Where(s => s.id != t.SpaceId && !t.Private)) { var to = s; add(L.F("Move to {0}", to.name), () => { Unsplit(t); var next = t == Active ? Next(t) : null; t.SpaceId = to.id; if (t == Active) { if (next != null) Show(next); else NewTab(); } Arrange(); Push(); App.Store.Touch(); }); }
                 line();
-                add(t.Pinned ? "Remove" : "Close", () => Close(t, true));
+                add(t.Pinned ? "Remove" : "Close", () => Leave(t, true));
                 if (Here.Count(x => x.Blank) > 1) add("Close Empty Tabs", CloseEmpty);
-                if (!t.Pinned) add("Close others", () => { foreach (var o in Here.Where(x => x != t && !x.Pinned).ToList()) Close(o, true); });
-                if (!t.Pinned) add("Close below", () => { foreach (var o in Here.Where(x => !x.Pinned).SkipWhile(x => x != t).Skip(1).ToList()) Close(o, true); });
+                if (!t.Pinned) add("Close others", () => LeaveAll(Here.Where(x => x != t && !x.Pinned).ToList()));
+                if (!t.Pinned) add("Close below", () => LeaveAll(Here.Where(x => !x.Pinned).SkipWhile(x => x != t).Skip(1).ToList()));
             }
             else if (what == "space")
             {
@@ -495,8 +505,8 @@ namespace Seek
             }
             if (rows.Count > 0 && rows[rows.Count - 1].Key == "-") rows.RemoveAt(rows.Count - 1);
             var inset = WindowState == FormWindowState.Maximized ? 0 : Edge;
-            Ask("menu", new { rows = rows.Select(r => r.Key) }, what == null ? 250 : 220, a => rows[I(a, "i")].Value(), I(m, "x") + inset, I(m, "y") + inset);
-            Over.Above = m.ContainsKey("above") && Convert.ToBoolean(m["above"]);
+            var at = PointToScreen(new System.Drawing.Point(Px(I(m, "x") + inset), Px(I(m, "y") + inset)));
+            new Menu1(this, rows, what == null ? 280 : 240, at, m.ContainsKey("above") && Convert.ToBoolean(m["above"]), () => Over.ShutAt = Store.Now).Show(this);
         }
     }
 

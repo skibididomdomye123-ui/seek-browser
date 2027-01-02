@@ -22,7 +22,7 @@ namespace Seek
                 switch (view)
                 {
                     case "tabs": Over.Open("omni", new { tabs = true, glyph = s.Prefs.glyph }, 560); break;
-                    case "find": if (Web) Over.Open("find", new { q = finding }, 320); break;
+                    case "find": if (Web) OpenFind(); break;
                     case "history":
                         Over.Open("list", new { what = view, title = "History", empty = "Nowhere yet.", clear = "Clear…", rows = s.History.Values.OrderByDescending(v => v.at).Take(600).Select(v => new { id = v.url, title = string.IsNullOrEmpty(v.title) ? v.url : v.title, sub = Address.Host(v.url), host = Address.Host(v.url), v.at }) }, 600, -1, -1, s.History.Values.OrderByDescending(v => v.at).Take(600).Select(v => Address.Host(v.url))); break;
                     case "bookmarks":
@@ -32,20 +32,14 @@ namespace Seek
                         Over.Open("list", new { what = view, title = "Downloads", empty = "Nothing downloaded yet.", clear = s.Loot.Any(l => l.state != "going") ? "Clear list" : null, rows = s.Loot.Select(l => new { l.id, title = l.name, sub = l.state == "going" ? (l.total > 0 ? L.F("{0} of {1}", Size(l.got), Size(l.total)) : Size(l.got)) : l.state == "done" ? Size(l.got) + " · " + Address.Host(l.url) : L.T("Stopped"), going = l.state == "going", l.at, share = l.total > 0 ? l.got / (double)l.total : 0 }) }, 560); break;
                     case "hidden":
                         List<Veil> veils; if (!s.Hidden.TryGetValue(host, out veils)) veils = new List<Veil>();
-                        Over.Open("list", new { what = view, title = L.F("Hidden on {0}", host == "" ? L.T("this page") : host), empty = "Nothing. Ctrl+Shift+H, then click what you don't want to see.", rows = veils.Select(v => new { id = v.selector, title = v.label, sub = v.selector }) }, 520); break;
+                        Over.Open("list", new { what = view, title = L.F("Hidden on {0}", host == "" ? L.T("this page") : host), empty = "Nothing. Ctrl+Shift+H, then click what you don't want to see.", clear = veils.Count > 0 ? "Show all again" : null, rows = Enumerable.Reverse(veils).Select(v => new { id = v.selector, title = v.label, sub = v.selector }) }, 520); break;
                     case "style": string css; if (host != "") { s.Styles.TryGetValue(host, out css); Over.Open("style", new { host, css = css ?? "" }, 520); } break;
                     case "site":
                         if (host == "") break;
                         Over.Open("site", new { host, safe = Active.Url.StartsWith("https:"), blocked = Active.Blocked, on = s.Prefs.block && !s.Paused.Contains(host), all = s.Prefs.block, dark = s.Darkened.Contains(host), awake = s.Awake.Contains(host), hidden = s.Hidden.ContainsKey(host) ? s.Hidden[host].Count : 0, styled = s.Styles.ContainsKey(host), zoom = Active.Page == null ? 100 : Math.Round(Active.Page.ZoomFactor * 100) }, 320, App.Store.Prefs.sidebar ? 12 : -1, App.Store.Prefs.sidebar ? (int)(ClientSize.Height / Scale1) - 430 : -1); break;
                     case "clear": Over.Open("clear", new { }, 360); break;
                     case "extensions": await ShowExtensions(null); break;
-                    case "settings":
-                        Over.Open("settings", new
-                        {
-                            prefs = s.Prefs, engines = Address.Engines.Select(e => new { id = e.Key, name = e.Value[0] }), suggests = Address.Engines.Where(e => e.Value[2] != null).Select(e => e.Key),
-                            strong = !s.Extensions.Any(x => x.id == Strong || x.id == "cjpalhdlnbpafiamejdnhcphjbkeiagm"), shortcuts = s.Shortcuts, spaces = s.Spaces, browsers = Bring.Browsers, keys = Command.All.Select(c => new { c.Id, c.Title, c.Keys }), rekeyed = s.Keys.Count > 0,
-                            version = Application.ProductVersion, mine = Defaults.Ours, engineVersion = App.Env.BrowserVersionString, folder = App.DataDir
-                        }, 640); break;
+                    case "settings": if (settings != null) settings.Draw(true); break;
                 }
             }
             catch (Exception x) { App.Log(x); Toast(x.Message); }
@@ -69,7 +63,7 @@ namespace Seek
         }
         Host keeper;
 
-        const string Strong = "ddkjiahejlhfcafbddmgiahcphecmpfh"; // uBlock Origin Lite, in the Chrome Web Store
+        public const string Strong = "ddkjiahejlhfcafbddmgiahcphecmpfh"; // uBlock Origin Lite, in the Chrome Web Store
 
         /// What each tab takes, as Task Manager counts it. Tabs of one site can share a process, and then its size.
         async Task ShowMemory()
@@ -153,6 +147,7 @@ namespace Seek
                 case "downloads": Downloads.Act(this, id, act); if (act != "open" && act != "folder") { Panels("downloads"); Push(); } break;
                 case "hidden":
                     List<Veil> l;
+                    if (act == "clear" && MessageBox.Show(this, L.F("Show everything you hid on {0} again? Seek then forgets it.", host), App.Name, MessageBoxButtons.YesNo) == DialogResult.Yes) { s.Hidden.Remove(host); s.Touch(); await Tab.Redress(); Panels("hidden"); break; }
                     if (act != "remove" || !s.Hidden.TryGetValue(host, out l)) break;
                     l.RemoveAll(v => v.selector == id); if (l.Count == 0) s.Hidden.Remove(host);
                     s.Touch(); await Tab.Redress(); break;
@@ -177,7 +172,7 @@ namespace Seek
                     if (Convert.ToBoolean(m["cookies"])) kinds |= CoreWebView2BrowsingDataKinds.AllSite;
                     if (Convert.ToBoolean(m["cache"])) kinds |= CoreWebView2BrowsingDataKinds.DiskCache;
                     if (Convert.ToBoolean(m["passwords"])) kinds |= CoreWebView2BrowsingDataKinds.PasswordAutosave | CoreWebView2BrowsingDataKinds.GeneralAutofill;
-                    if (Convert.ToBoolean(m["history"])) { s.Forget(); App.Everyone(w => w.shut.Clear()); kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory; }
+                    if (Convert.ToBoolean(m["history"])) { App.Everyone(w => w.shut.Clear()); s.Forget(); kinds |= CoreWebView2BrowsingDataKinds.BrowsingHistory | CoreWebView2BrowsingDataKinds.DownloadHistory; }
                     Over.Shut();
                     if (kinds != 0) await (await Profile()).ClearBrowsingDataAsync(kinds);
                     s.Touch(); Toast("Cleared"); break;
@@ -186,11 +181,11 @@ namespace Seek
                     else
                     {
                         var word = Regex.Replace(S(m, "word") ?? "", @"\s", ""); var to = Address.Template(S(m, "url"));
-                        if (word == "" || to == null) { Over.Tell(new { t = "note", text = L.T("Give it a word, and an address with %s where the search goes.") }); return; }
+                        if (word == "" || to == null) { Note(L.T("Give it a word, and an address with %s where the search goes.")); return; }
                         s.Shortcuts.RemoveAll(k => string.Equals(k.word, word, StringComparison.OrdinalIgnoreCase)); s.Shortcuts.Add(new Shortcut { word = word, url = to });
                     }
                     s.Touch(); Panels("settings"); break;
-                case "import": var n = Bring.Bookmarks(id); Over.Tell(new { t = "note", text = n == 0 ? L.F("Nothing new in {0}.", id) : L.F("{0} bookmarks brought over from {1}.", n, id) }); Push(); break;
+                case "import": var n = Bring.Bookmarks(id); Note(n == 0 ? L.F("Nothing new in {0}.", id) : L.F("{0} bookmarks brought over from {1}.", n, id)); Push(); break;
                 case "editSpace": EditSpace(s.Spaces.FirstOrDefault(x => x.id == id)); break;
                 case "open": Panels(id); break;
                 case "extensions": await ActExtension(m, id, act); break;

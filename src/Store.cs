@@ -27,6 +27,9 @@ namespace Seek
         public string pace = "normal";
         public bool autoFloat = true;
         public bool lean = false;
+        public string start = "new"; // or "tabs": the ones that were open last time
+        public int readSize = 18;
+        public string readTone = "auto";
         public string language = "system";
         public bool fill = true;
         public int keep = 0; // pages kept loaded; 0 is as many as this PC has room for
@@ -38,9 +41,11 @@ namespace Seek
     public class Shortcut { public string word; public string url; }
     public class Loot { public string id; public string name; public string path; public string url; public string state; public double at; public long got; public long total; public bool priv; }
     public class Added { public string id; public string name; public string folder; public string popup; }
-    public class SavedTab { public string url; public string title; public string name; public string space; public string home; public bool pinned; public bool active; }
+    public class SavedTab { public string url; public string title; public string name; public string space; public string home; public bool pinned; public bool active;
+        // For having it back the same day; not written down.
+        [ScriptIgnore] public List<string> trail; [ScriptIgnore] public double y; [ScriptIgnore] public int place; }
     public class SavedWindow { public List<SavedTab> tabs = new List<SavedTab>(); public string space; public int x, y, w, h; public bool max; }
-    public class Session { public List<SavedWindow> windows = new List<SavedWindow>(); }
+    public class Session { public List<SavedWindow> windows = new List<SavedWindow>(); public List<SavedTab> closed = new List<SavedTab>(); }
 
     /// Everything Seek keeps, as small JSON files in its own folder.
     class Store
@@ -143,7 +148,7 @@ namespace Seek
         /// The small files at once; the big two in the background, or waited for when Seek is closing.
         public void Save(bool last)
         {
-            if (App.Windows.Count > 0 && !App.Ending) Session.windows = App.Windows.Select(w => w.Saved()).ToList();
+            if (App.Windows.Count > 0 && !App.Ending) { Session.windows = App.Windows.Select(w => w.Saved()).ToList(); Session.closed = Window.AllShut(); }
             Keep("session", Session); Keep("prefs", Prefs); Keep("spaces", Spaces); Keep("bookmarks", Bookmarks);
             Keep("hidden", Hidden); Keep("styles", Styles); Keep("zoom", Zoom);
             Keep("paused", Paused); Keep("darkened", Darkened); Keep("awake", Awake);
@@ -170,7 +175,7 @@ namespace Seek
             {
                 if (places != null && !Put("history", Write(places.OrderByDescending(v => v.at).Take(8000).ToList()))) HistoryMoved = true;
                 if (marks != null && !Put("icons", Write(marks))) IconsMoved = true;
-                if (forget) foreach (var n in new[] { "history", "icons", "downloads" }) try { File.Delete(Path.Combine(dir, n + ".json.old")); } catch (Exception x) { App.Log(x); }
+                if (forget) foreach (var n in new[] { "history", "icons", "downloads", "session" }) try { File.Delete(Path.Combine(dir, n + ".json.old")); } catch (Exception x) { App.Log(x); }
             }, TaskScheduler.Default);
             if (last) writing.Wait(5000);
         }

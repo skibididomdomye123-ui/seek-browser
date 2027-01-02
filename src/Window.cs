@@ -21,7 +21,7 @@ namespace Seek
         readonly Dictionary<List<Tab>, List<double>> shares = new Dictionary<List<Tab>, List<double>>();
         List<Tab> recent = new List<Tab>();
         Host shell;
-        public Panel Over;
+        public Overlay Over;
         bool shellReady, pushing;
         Tab full;
         bool whole, wasMax, closing; // whole: F11, where full screen is the window's and not a page's
@@ -84,7 +84,7 @@ namespace Seek
                 o.ProfileName = "Shell"; o.DefaultBackgroundColor = Frame;
                 var page = await App.Env.CreateCoreWebView2ControllerAsync(shell.Handle, o);
                 shell.Page = page;
-                Over = new Panel(this);
+                Over = new Overlay(this);
                 Quiet(page, () => { shellReady = false; page.CoreWebView2.NavigateToString(App.Page("shell.html")); });
                 page.CoreWebView2.NewWindowRequested += Over.Adopt;
                 page.CoreWebView2.Settings.IsNonClientRegionSupportEnabled = true;
@@ -153,7 +153,7 @@ namespace Seek
         {
             if (tab == null || !Tabs.Contains(tab)) return;
             var was = Active;
-            if (was != null && was != tab) { was.Seen = Store.Now; StopHiding(); }
+            if (was != null && was != tab) { was.Seen = Store.Now; StopHiding(); if (nudge != null) nudge.End(); }
             if (was != tab && was != null && was.Core != null && (tab.Split == null || !tab.Split.Contains(was)) && App.Store.Prefs.autoFloat && was.Audible)
                 FloatQuietly(was, true);
             if (full != null && full != tab) { if (whole && tab.Url != "") full = tab; else FullScreen(full, false); }
@@ -196,7 +196,7 @@ namespace Seek
             }
             if (!tab.Private && tab.Url != "" && tab.Url != "about:blank")
             {
-                shut.Add(new SavedTab { url = tab.Url, title = tab.Title, name = tab.Name, space = tab.SpaceId, pinned = tab.Pinned, home = tab.Home });
+                shut.Add(new SavedTab { url = tab.Url, title = tab.Title, name = tab.Name, space = tab.SpaceId, pinned = tab.Pinned, home = tab.Home, place = Tabs.IndexOf(tab) + 1 });
                 if (shut.Count > 40) shut.RemoveAt(0);
             }
             if (Hiding == tab) Hiding = null;
@@ -220,13 +220,20 @@ namespace Seek
             return at + 1 < row.Count ? row[at + 1] : at > 0 ? row[at - 1] : null;
         }
 
-        public void Reopen(int at = -1)
+        /// Tabs that were open when Seek was last closed, to be had again one by one.
+        public void Shut(IEnumerable<SavedTab> tabs) { shut.AddRange(tabs); if (shut.Count > 40) shut.RemoveRange(0, shut.Count - 40); }
+
+        public static List<SavedTab> AllShut() { var all = App.Windows.SelectMany(w => w.shut).ToList(); return all.Skip(Math.Max(0, all.Count - 40)).ToList(); }
+
+        public void Reopen(int at = -1, bool quiet = false)
         {
             if (at < 0) at = shut.Count - 1;
             if (at < 0 || at >= shut.Count) { Toast("Nothing to reopen"); return; }
             var s = shut[at]; shut.RemoveAt(at);
             var tab = Add(new Tab { Url = s.url, Title = s.title, Name = s.name, Pinned = s.pinned, Home = s.home, SpaceId = App.Store.Spaces.Any(x => x.id == s.space) ? s.space : SpaceId }, null);
-            Show(tab);
+            if (s.place > 0 && s.place <= Tabs.Count) { Tabs.Remove(tab); Tabs.Insert(s.place - 1, tab); } // where it was
+            tab.Return(s.trail, s.y);
+            if (!quiet) Show(tab);
         }
 
         public void Step(int by)
@@ -338,7 +345,8 @@ namespace Seek
 
         public void Focused(Tab tab)
         {
-            if (Over != null && Over.Visible && !Over.Stays) Over.Shut();
+            // Just after one comes up, the page can still be saying it had the focus before.
+            if (Over != null && Over.Visible && !Over.Fresh) Over.Shut();
             if (tab == Active || Active == null || Active.Split == null || !Active.Split.Contains(tab)) return;
             Active = tab; last[SpaceId] = tab; recent.Remove(tab); recent.Insert(0, tab); Push();
         }
@@ -404,6 +412,8 @@ namespace Seek
                 }
             }
             if (Over != null && Over.Visible) Over.Place();
+            if (finder != null) finder.Place();
+            if (nudge != null && nudge.Visible) nudge.Place();
         }
 
         public RectangleF CardDip { get { return Card(); } }
@@ -419,6 +429,8 @@ namespace Seek
         {
             DarkEdge(this);
             if (Over != null) { DarkEdge(Over); Over.Look(); }
+            if (settings != null) settings.Draw(true);
+            if (finder != null) finder.Close();
             foreach (var t in Tabs.Where(t => t.Core != null))
             {
                 t.Core.Profile.PreferredColorScheme = App.Dark ? CoreWebView2PreferredColorScheme.Dark : CoreWebView2PreferredColorScheme.Light;
@@ -463,7 +475,8 @@ namespace Seek
 
         public void FocusPage()
         {
-            if (Over != null && Over.Visible && !Over.Stays) return;
+            if (Over != null && Over.View != null) return; // up, or on its way
+            var f = Form.ActiveForm as Sheet; if (f != null && f.Visible && f.Owner == this) return; // a page that has just come in does not take it from the menu or Settings
             if (Form.ActiveForm != this && Form.ActiveForm != Over) return;
             try
             {
@@ -562,7 +575,8 @@ namespace Seek
                 if (!App.Ending) { App.Store.Save(true); App.Ending = true; }
                 return;
             }
-            if (App.Windows.Count == 1 && Downloads.Busy > 0 && MessageBox.Show(this, Downloads.Busy == 1 ? L.T("A file is still downloading. Close Seek and stop it?") : L.F("{0} files are still downloading. Close Seek and stop them?", Downloads.Busy), App.Name, MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) { e.Cancel = true; return; }
+            if (e.CloseReason == CloseReason.UserClosing && !sure && Tabs.Any(t => t.Core != null)) { e.Cancel = true; LeaveWindow(); return; }
+            if (App.Windows.Count == 1 && Downloads.Busy > 0 && !Anyway(Downloads.Busy == 1 ? "A file is still downloading. Close Seek and stop it?" : L.F("{0} files are still downloading. Close Seek and stop them?", Downloads.Busy))) { e.Cancel = true; return; }
             if (App.Windows.Count == 1) App.Store.Save(true);
         }
 
@@ -571,7 +585,8 @@ namespace Seek
             base.OnFormClosed(e);
             closing = true; clock.Stop(); cycling.Stop();
             if (Over != null) Over.End();
-            if (App.Windows.Count == 1) App.Quitting = true; // nothing is kept going past the last window
+            if (App.Windows.Count == 1) App.Leave(); // nothing is kept going past the last window
+            else if (!App.Quitting && !App.Ending) { var rest = App.Windows.First(w => w != this); rest.Shut(shut.Concat(Saved().tabs)); }
             foreach (var t in Tabs.ToList()) t.Sleep();
             if (shell.Page != null) shell.Page.Close();
             shell.Page = null;
@@ -586,6 +601,8 @@ namespace Seek
             base.OnMove(e);
             foreach (var h in Controls.OfType<Host>()) if (h.Page != null) h.Page.NotifyParentWindowPositionChanged();
             if (Over != null && Over.Visible) Over.Place();
+            if (finder != null) finder.Place();
+            if (nudge != null && nudge.Visible) nudge.Place();
             Hover();
         }
         protected override void OnActivated(EventArgs e) { base.OnActivated(e); if (full != null) TopMost = true; Push(); BeginInvoke((Action)FocusPage); }
@@ -629,20 +646,20 @@ namespace Seek
     }
 
     /// The one small window everything else comes up in: the address, menus, settings, lists.
-    class Panel : Form
+    class Overlay : Form
     {
         readonly Window owner;
         readonly Host host = new Host();
         public string View;
-        public bool Stays { get { return View == "find"; } }
+        public bool Fresh { get { return Store.Now - shownAt < 500; } }
         Rectangle wanted; // in the window's own units: x, y, width, height; x below zero is "centred on the page"
         int turn;
         readonly HashSet<string> drawn = new HashSet<string>();
         TaskCompletionSource<bool> ready = new TaskCompletionSource<bool>();
         public Action<Dictionary<string, object>> Answer;
-        public bool Above; public string From; public double ShutAt; // what opened it last, and when it went away
+        public string From; bool asked; public double ShutAt; // what opened it last, and when it went away
 
-        public Panel(Window window)
+        public Overlay(Window window)
         {
             owner = window;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
@@ -698,13 +715,17 @@ namespace Seek
         public void Tell(object o) { if (host.Page != null) try { host.Page.CoreWebView2.PostWebMessageAsJson(Store.Write(o)); } catch (Exception) { } }
 
         /// The pages are about to be drawn again, in other words: what is opened meanwhile waits for them.
-        public void Renew() { if (Visible) Shut(); if (ready.Task.IsCompleted) ready = new TaskCompletionSource<bool>(); }
+        public void Renew() { if (Visible) Shut(); if (ready.Task.IsCompleted) ready = new TaskCompletionSource<bool>(); asked = false; }
+        /// The column is there, newly drawn: what it had opened before went with it.
+        public void Again() { Renew(); if (host.Page != null) { host.Page.Close(); host.Page = null; } if (View != null) Fetch(); }
+        /// The page for this window is made when it is first wanted, and not before.
+        void Fetch() { if (!asked) asked = owner.Tell(new { t = "panel", html = App.Page("panel.html") }); }
 
         /// Draws the view first, hears how tall it came out, and only then appears.
         public async void Open(string view, object data, int width, int x = -1, int y = -1, IEnumerable<string> hosts = null)
         {
-            View = view; Above = false; var mine = ++turn;
-            if (!ready.Task.IsCompleted) { await ready.Task; if (mine != turn || View == null) return; }
+            View = view; var mine = ++turn;
+            if (!ready.Task.IsCompleted) { Fetch(); await ready.Task; if (mine != turn || View == null) return; }
             Idle(false);
             wanted = new Rectangle(x, y, width, wanted.Height);
             var s = owner.Scale1;
@@ -731,7 +752,7 @@ namespace Seek
                 if (Convert.ToBoolean(m["first"])) { shownAt = Store.Now; Take(); Tell(new { t = "shown" }); }
             }
             else if (a == "shut") { Shut(); owner.FocusPage(); }
-            else if (a == "answer") { var f = Answer; Answer = null; Shut(); owner.FocusPage(); if (f != null) f(m); }
+            else if (a == "answer") { var f = Answer; Answer = null; Shut(); if (f != null) f(m); owner.FocusPage(); } // not before: what it does may open another
             else owner.Said(json);
         }
 
@@ -743,9 +764,7 @@ namespace Seek
             var s = owner.Scale1; var card = owner.CardDip;
             int w = (int)Math.Round(wanted.Width * s), h = (int)Math.Round(wanted.Height * s);
             float x = wanted.X, y = wanted.Y;
-            if (View == "find") { x = card.Right - wanted.Width - 14; y = card.Top + 12; }
-            else if (x < 0) { x = card.X + (card.Width - wanted.Width) / 2; y = View == "omni" ? card.Y + card.Height * 0.24f : card.Y + Math.Max(10, (card.Height - wanted.Height) * 0.4f); }
-            else if (Above) y -= wanted.Height;
+            if (x < 0) { x = card.X + (card.Width - wanted.Width) / 2; y = View == "omni" ? card.Y + card.Height * 0.24f : card.Y + Math.Max(10, (card.Height - wanted.Height) * 0.4f); }
             var p = owner.PointToScreen(new Point((int)(x * s), (int)(y * s)));
             var area = Screen.FromHandle(owner.Handle).WorkingArea;
             p.X = Math.Max(area.Left + 4, Math.Min(p.X, area.Right - w - 4)); p.Y = Math.Max(area.Top + 4, Math.Min(p.Y, area.Bottom - h - 4));
@@ -755,8 +774,7 @@ namespace Seek
 
         public void Shut()
         {
-            if (View == "find" && owner.Active != null && owner.Active.Core != null) try { owner.Active.Core.Find.Stop(); } catch (Exception) { }
-            View = null; Answer = null; owner.Recording = null;
+            View = null; Answer = null;
             if (Visible) { Hide(); ShutAt = Store.Now; }
             Idle(true);
             Tell(new { t = "gone" });
@@ -769,7 +787,7 @@ namespace Seek
             // when it is Seek's own window that was clicked.
             if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)(async () =>
             {
-                if (Stays || !Visible || Form.ActiveForm == this) return;
+                if (!Visible || Form.ActiveForm == this) return;
                 if (Store.Now - shownAt < 500)
                 {
                     // Just up, the focus is still being handed about and for a moment nobody has it: see where

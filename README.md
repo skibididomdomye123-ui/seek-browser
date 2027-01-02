@@ -42,15 +42,31 @@ Hold any empty part of the window to move it: the strip above the page, the colu
 
 English and Vietnamese (Settings → General). The words are in `ui/vi.txt`.
 
+## Reading mode
+
+`Ctrl+Shift+R` keeps an article's words and pictures. On a front page it lists the headlines instead, each with its picture, source and time, and a headline you open stays in reading mode. Text size and background (light, sepia, dark) are at the top right; `Esc` leaves.
+
+## Hiding parts of a page
+
+`Ctrl+Shift+H`, then click what you don't want to see. It stays hidden on that site after Seek is closed, on its other pages too. Undo (`Ctrl+Z`) works there even for what was hidden long ago, "All hidden here" lists everything, and among things of a kind one click hides them all.
+
+## Opening and closing
+
+Seek opens on one empty tab. The tabs from last time are under Recently Closed (`Ctrl+Shift+T` brings them back one by one), and pinned tabs stay; Settings → General has "Last time's tabs" for those who want them back at once. Closing the last window ends Seek and every process of its engine; nothing is left running.
+
+Closing a tab, or Seek, asks first only when the page says that something you wrote there isn't saved. A tab you reopen comes back in its place, scrolled where it was, with its way back.
+
 ## Memory
 
 An empty tab costs nothing. A page you leave hands back what it isn't using after a few seconds and stops running after 45; after five minutes, or two when many are loaded, it sleeps and is loaded again when you return. Settings → Tabs has how soon, and how many pages are kept loaded. "Keep this site awake", in a tab's menu, leaves a site out of all this.
 
-Seek and its engine also hand back to Windows what starting up and loading leave behind. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 88 MB to about 45 MB within 30 seconds. What the engine has reserved (commit) hardly changes. It goes a little at a time, oldest first, and stops at what is being used, so that nothing stutters and the figure stays steady. A page's scripts get less room for scraps, and what it loaded isn't kept in memory once nothing shows it. *Free Memory Now* does the same at once.
+Seek and its engine also hand back to Windows what starting up and loading leave behind. Measured on one Windows 11 PC, in private working set of all of Seek's processes together: an empty tab went from 88 MB to about 45 MB within 30 seconds. What the engine has reserved (commit) hardly changes. It goes a little at a time, oldest first, and stops at what is being used, so that nothing stutters and the figure stays steady. The ad lists are read by a second Seek that lives for a few seconds, and what it took goes with it. A page's scripts get less room for scraps, and what it loaded isn't kept in memory once nothing shows it. *Free Memory Now* does the same at once.
 
 Everything Seek keeps is in `%LOCALAPPDATA%\Seek Browser` (`%LOCALAPPDATA%\Seek` if you began with an early version). Delete that folder and it is as new.
 
 The foot of the column shows what Seek and its engine use together, memory and processor. Click it, or press `Shift+Esc`, for the parts. Settings → Tabs turns it off.
+
+Settings, the menu and finding on a page are drawn by Seek itself, without the engine. Settings is a window of its own: it stays beside the page while you read. Web pages, the column, the address box and the lists still run on WebView2.
 
 ## Blocking ads
 

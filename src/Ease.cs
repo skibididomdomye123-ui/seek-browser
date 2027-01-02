@@ -40,6 +40,8 @@ namespace Seek
         }
 
         static bool squeezing;
+        static double tidied;
+        static readonly int self = System.Diagnostics.Process.GetCurrentProcess().Id;
         /// What a process had and was pressed down to, and until when it is left alone because it took that back.
         class Size { public long Before, Left; public double Until; }
         static readonly Dictionary<int, Size> sizes = new Dictionary<int, Size>();
@@ -51,9 +53,16 @@ namespace Seek
             {
                 if (sizes.Count > 200) sizes.Clear();
                 var now = Store.Now;
-                foreach (var p in App.Env.GetProcessInfos())
+                if (tidied != stirred)
                 {
-                    var id = p.ProcessId; var has = Native.Memory(id); Size s;
+                    // Once after each stir: Seek's own scraps, which would otherwise wait for the next busy time.
+                    tidied = stirred;
+                    System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
+                    GC.Collect();
+                }
+                foreach (var id in App.Env.GetProcessInfos().Select(p => p.ProcessId).Concat(new[] { self }).ToList())
+                {
+                    var has = Native.Memory(id); Size s;
                     if (has < 5000000) continue;
                     if (!sizes.TryGetValue(id, out s)) sizes[id] = s = new Size();
                     // A step at a time, for as long as nobody misses it. What comes straight back is in use.

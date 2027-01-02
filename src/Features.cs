@@ -38,8 +38,16 @@ namespace Seek
         }
         /// On the Chrome Web Store its own button asks an engine that always says no; here it asks Seek.
         public const string Shop = "\n;(()=>{if(location.host!=='chromewebstore.google.com'||top!==self)return;const p=window.chrome&&chrome.webstorePrivate,w=window.chrome&&chrome.webview;if(!p||!w)return;const say=w.postMessage.bind(w);p.beginInstallWithManifest3=(d,done)=>{say({seek:'install',id:String(d&&d.id)});if(done)setTimeout(()=>done('user_cancelled'));return Promise.resolve('user_cancelled')}})()";
-        public static string Reader(bool dark) { return reader.Replace("__DARK__", dark ? "true" : "false"); }
-        public static string Hide { get { return hide; } }
+        public static string Reader(bool dark)
+        {
+            var p = App.Store.Prefs;
+            return reader.Replace("__PREFS__", Store.Write(new { size = p.readSize, tone = p.readTone, dark })).Replace("__WORDS__", Store.Write(new { mins = L.T("{0} min read"), smaller = L.T("Smaller text"), larger = L.T("Larger text"), light = L.T("Light"), sepia = L.T("Sepia"), dark = L.T("Dark"), close = L.T("Leave reading mode") + "   Esc" }));
+        }
+        /// Picking what to hide, with what was hidden here before, so that it can be taken back however long ago that was.
+        public static string Hide(List<Veil> had)
+        {
+            return hide.Replace("__HAD__", Store.Write(had)).Replace("__WORDS__", Store.Write(new { pick = L.T("Click what you don't want to see"), gone = L.T("Hidden on this site"), back = L.T("Back again"), undo = L.T("Undo"), done = L.T("Done"), all = L.T("All hidden here ({0})"), like = L.T("Hide all {0} like it") }));
+        }
 
         /// Runs as if you had clicked, which floating a video asks for.
         public static async Task<string> AsClick(CoreWebView2 core, string script, bool click = true)

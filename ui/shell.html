@@ -52,7 +52,7 @@ body.back #lights:not(:hover) button{background:var(--f-live)}
 .top #bar{height:44px;display:flex;align-items:center;gap:8px;padding:0 10px 0 12px}
 .top #head{display:flex;align-items:center;gap:12px;flex:none}
 .top #pins{display:flex;gap:3px;flex:none}.top .pin{width:30px;height:28px;border-radius:8px}
-.top #tabs{display:flex;gap:2px;min-width:0;overflow:hidden;flex:0 1 auto}.top #tabs .row{width:186px;flex:0 1 186px;min-width:36px}
+.top #tabs{display:flex;gap:2px;min-width:0;overflow:hidden;flex:0 1 auto}.top #tabs .row{width:186px;flex:0 1 186px;min-width:36px}.top #tabs .row.on{min-width:132px}
 .top #new{flex:none;width:30px;padding:0;justify-content:center}.top #new .name,.top #playing{display:none}.top #rest{flex:1;min-width:40px;align-self:stretch}
 .top.fold #bar{height:18px}.top.fold #bar>*{display:none}
 /* where a page isn't */
@@ -83,7 +83,7 @@ const more=door('sliders',T('Menu'),e=>{const r=more.getBoundingClientRect();say
 const site=door('shield',T('About this site'),show('site')),num=el('span','count');site.append(num);
 const bm=door('bookmark',T('Bookmarks'),show('bookmarks')),dl=door('down',T('Downloads'),show('downloads')),gauge=el('div','gauge',el('i'));dl.append(gauge);
 const ext=door('puzzle',T('Extensions'),show('extensions')),spaces=el('div');spaces.id='spaces';const gap=el('div');gap.style.flex='1';
-$('foot').append(more,site,bm,dl,ext,gap,spaces);
+const gear=door('gear',T('Settings'),doit('settings'));$('foot').append(more,gear,site,bm,dl,ext,gap,spaces);
 const meter=el('button','meter'),mem=el('span'),cpu=el('span');meter.id='meter';meter.hidden=true;meter.title=T('Memory and processor, Seek and its engine together');meter.append(mem,cpu);meter.onclick=show('memory');$('foot').before(meter);
 const omni=new Omni($('field'),{escape(){if(omni.input.value){omni.reset('');omni.ask()}}});
 
@@ -129,7 +129,7 @@ function state(s){S=s;Object.assign(look.icons,s.icons);document.documentElement
   if(!s.meter)meter.hidden=true;rows($('pins'),s.pins,makePin,dressPin);rows($('tabs'),s.tabs,makeTab,dressTab);rows($('playing'),s.playing,makePlay,dressPlay);
   $('tabs').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'});
   if(rel.firstChild!==(s.loading?going:still)){rel.replaceChildren(s.loading?going:still);rel.setAttribute('aria-label',T(s.loading?'Stop':'Reload'))}
-  const tip=(b,l,k)=>{const t=T(l)+(k?'   '+k:'');if(b.title!==t)b.title=t};tip(rel,s.loading?'Stop':'Reload',s.loading?'Esc':s.keys.reload);tip(back,'Back',s.keys.back);tip(fwd,'Forward',s.keys.forward);tip($('new'),'New tab',s.keys.newTab);tip(dl,'Downloads',s.keys.downloads);
+  const tip=(b,l,k)=>{const t=T(l)+(k?'   '+k:'');if(b.title!==t)b.title=t};tip(rel,s.loading?'Stop':'Reload',s.loading?'Esc':s.keys.reload);tip(back,'Back',s.keys.back);tip(fwd,'Forward',s.keys.forward);tip($('new'),'New tab',s.keys.newTab);tip(dl,'Downloads',s.keys.downloads);tip(gear,'Settings',s.keys.settings);
   back.disabled=!s.back;fwd.disabled=!s.forward;site.disabled=!s.web;num.textContent=s.blocked&&!s.paused?(s.blocked>99?'99+':s.blocked):'';site.style.opacity=s.paused?'.4':'';bm.classList.toggle('on',s.marked);
   gauge.hidden=s.loot==null;if(s.loot!=null)gauge.firstChild.style.width=s.loot*100+'%';dl.style.display=s.lootAny?'':'none';ext.style.display=s.exts?'':'none';
   spaces.replaceChildren(...(s.spaces.length>1?s.spaces:[]).map(p=>{const b=el('button','space'+(p.id===s.space?' on':''),el('i'));b.title=p.name;b.setAttribute('aria-label','Space '+p.name);if(p.color)b.firstChild.style.background=p.color;b.onclick=()=>say({a:'space',id:p.id});b.oncontextmenu=e=>{e.preventDefault();e.stopPropagation();say({a:'menu',what:'space',id:p.id,x:e.clientX,y:e.clientY})};return b}));

@@ -113,7 +113,8 @@ namespace Seek
             page.GotFocus += (s, e) => Window.Focused(this);
             page.ZoomFactorChanged += (s, e) =>
             {
-                if (Page == page && !Private && SiteHost != "" && !settingZoom) { if (Math.Abs(page.ZoomFactor - 1) < .01) App.Store.Zoom.Remove(SiteHost); else App.Store.Zoom[SiteHost] = page.ZoomFactor; App.Store.Touch(); }
+                // Word of it comes late. What Seek set itself is noted where it is set; this is for the wheel.
+                if (Page == page && Math.Abs(page.ZoomFactor - zoomSet) > .01) Zoomed(page.ZoomFactor);
             };
             var core = page.CoreWebView2;
             // A page can outlive its tab while a download finishes; the tab no longer listens to it then.
@@ -151,7 +152,13 @@ namespace Seek
             core.ProcessFailed += (s, e) =>
             {
                 if (mine() && e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited)
-                    Window.BeginInvoke((Action)(() => { Window.Toast("That page stopped working"); Sleep(); Window.Show(Window.Active); }));
+                    Window.BeginInvoke((Action)(() => 
+                    {
+                        // Once more by itself; a page that does it again at once would go on for ever.
+                        var again = Store.Now - crashed < 20000; crashed = Store.Now; Sleep();
+                        if (!again) { Window.Toast("That page stopped working"); Window.Show(Window.Active); return; }
+                        Window.Arrange(); Window.Push(); Window.Say(L.T("This page keeps stopping"), "Try again", () => { crashed = 0; Window.Show(this); });
+                    }));
             };
             core.WebMessageReceived += (s, e) => { if (mine()) Said(s, e); };
             core.ContextMenuRequested += (s, e) => { if (mine()) Window.PageMenu(this, e); };
@@ -160,15 +167,36 @@ namespace Seek
             await Wardrobe();
         }
 
-        bool settingZoom;
+        double crashed;
+        /// The way back from here, and a closed tab given its own again.
+        public async Task<List<string>> Past()
+        {
+            try { return Core == null || along != null ? back.ToList() : back.Concat((await Trail())[0]).ToList(); } catch (Exception) { return back.ToList(); }
+        }
+        public void Return(List<string> trail, double y) { if (trail != null) back.AddRange(trail); if (y > 0) wakeScroll = y; }
+
+        double zoomSet = 1;
+        void Zoomed(double z)
+        {
+            zoomSet = z;
+            if (Private || SiteHost == "") return;
+            if (Math.Abs(z - 1) < .01) App.Store.Zoom.Remove(SiteHost); else App.Store.Zoom[SiteHost] = z;
+            App.Store.Touch();
+        }
+        public void Zoom(double z) { Zoomed(z); Page.ZoomFactor = z; }
 
         void Starting(object sender, CoreWebView2NavigationStartingEventArgs e)
         {
-            Loading = true; Reading = false; Blocked = 0; Nav = e.Uri;
+            Loading = true; Blocked = 0;
+            // A headline followed from reading mode opens in it too.
+            if (!e.IsRedirected) readOn = Reading && e.IsUserInitiated && Address.Site(Address.Host(e.Uri)) == Address.Site(SiteHost);
+            Reading = false; Nav = e.Uri;
             if (along != null && e.Uri == along) { trip = e.NavigationId; own = false; } else if (own) own = false; else if (!e.IsRedirected && e.NavigationKind == CoreWebView2NavigationKind.NewDocument) ahead.Clear();
             Dress(e.Uri);
             Window.Push();
         }
+
+        bool readOn;
 
         async void Dress(string url)
         {
@@ -177,10 +205,9 @@ namespace Seek
                 var host = Address.Host(url);
                 if (Core == null) return;
                 double z;
-                settingZoom = true;
                 if (!App.Store.Zoom.TryGetValue(host, out z)) z = 1;
+                zoomSet = z;
                 if (Math.Abs(Page.ZoomFactor - z) > .01) Page.ZoomFactor = z;
-                settingZoom = false;
                 await Core.CallDevToolsProtocolMethodAsync("Emulation.setAutoDarkModeOverride", App.Store.Darkened.Contains(host) ? "{\"enabled\":true}" : "{}");
             }
             catch (Exception x) { App.Log(x); }
@@ -217,6 +244,8 @@ namespace Seek
                     await Core.CallDevToolsProtocolMethodAsync("Page.resetNavigationHistory", "{}");
                     if (mine == step) along = null; // or you have gone back again meanwhile, and that page does this itself
                 }
+                if (readOn && e.IsSuccess) Window.Read(this, true);
+                readOn = false;
                 if (e.IsSuccess && !Private) App.Store.Visited(Url, Title, true);
                 if (wakeScroll > 0)
                 {
@@ -249,10 +278,18 @@ namespace Seek
             }
         }
 
+        /// Sites let open windows by themselves, until Seek is closed.
+        static readonly HashSet<string> popups = new HashSet<string>();
+
         async void NewWindow(object sender, CoreWebView2NewWindowRequestedEventArgs e)
         {
             e.Handled = true;
-            if (!e.IsUserInitiated) { Window.Toast("A pop-up was stopped"); return; }
+            if (!e.IsUserInitiated && !popups.Contains(SiteHost))
+            {
+                string host = SiteHost, to = e.Uri; var web = Address.IsWeb(to);
+                Window.Say(L.F("A pop-up from {0} was stopped", host), web ? "Open" : "Allow", () => { popups.Add(host); if (web) Window.Show(Window.Add(new Tab { Private = Private, Opener = this, Url = to }, this)); });
+                return;
+            }
             var behind = Native.Down(0x11) && !Native.Down(0x10) || (Native.GetKeyState(0x04) & 0x8000) != 0;
             if (behind && Window.Crowded && Address.IsWeb(e.Uri))
             {
@@ -272,18 +309,29 @@ namespace Seek
             finally { later.Complete(); }
         }
 
-        /// A page can only speak while you are picking something to hide on it, and only about itself; the Web Store also when you press its button.
+        /// A page can only speak while you are picking something to hide on it, and only about itself; the Web Store also when you press its button;
+        /// and in reading mode, about how you like to read.
         void Said(object sender, CoreWebView2WebMessageReceivedEventArgs e)
         {
             var shop = e.Source.StartsWith("https://chromewebstore.google.com/");
-            if (!shop && (Window.Hiding != this || Address.Host(e.Source) != SiteHost)) return;
+            if (!shop && (Window.Hiding != this && !Reading || Address.Host(e.Source) != SiteHost)) return;
             Dictionary<string, object> m;
             try { m = Store.Read(e.WebMessageAsJson) as Dictionary<string, object>; } catch (Exception) { return; }
             if (m == null || !m.ContainsKey("seek")) return;
             var what = m["seek"] as string;
             if (what == "install") { if (shop && m.ContainsKey("id")) Window.Install(m["id"] as string); return; }
+            if (what == "reader")
+            {
+                if (!Reading) return;
+                object o; var p = App.Store.Prefs;
+                if (m.TryGetValue("size", out o) && o is int) p.readSize = Math.Max(14, Math.Min(28, (int)o));
+                if (m.TryGetValue("tone", out o) && new[] { "light", "sepia", "dark" }.Contains(o as string)) p.readTone = (string)o;
+                if (m.ContainsKey("off")) { Reading = false; Window.Push(); }
+                App.Store.Touch(); return;
+            }
             if (Window.Hiding != this) return;
             if (what == "done") { Window.Hiding = null; Window.Push(); return; }
+            if (what == "list") { Window.Hiding = null; Window.Push(); Window.Panels("hidden"); return; }
             var selector = m.ContainsKey("selector") ? m["selector"] as string : null;
             if (string.IsNullOrWhiteSpace(selector) || selector.Length > 600 || selector.IndexOfAny(new[] { '{', '}', '<' }) >= 0) return;
             List<Veil> list;
@@ -292,10 +340,10 @@ namespace Seek
             var label = (m.ContainsKey("label") ? m["label"] as string : null) ?? selector;
             if (what == "hide") list.Add(new Veil { selector = selector, label = label.Length > 80 ? label.Substring(0, 80) : label });
             if (list.Count == 0) App.Store.Hidden.Remove(SiteHost);
-            App.Store.Touch();
-            Wear();
+            App.Store.Save(false);
+            Wear(SiteHost);
         }
-        async void Wear() { try { foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null).ToList()) { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); } } catch (Exception x) { App.Log(x); } }
+        async void Wear(string site) { try { var now = Scripts.Wear(); foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null && !t.Core.IsSuspended && t.SiteHost == site).ToList()) await t.Core.ExecuteScriptAsync(now); foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null).ToList()) { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); } } catch (Exception x) { App.Log(x); } }
 
         public async void Go(string url)
         {

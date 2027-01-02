@@ -95,7 +95,7 @@ namespace Seek
                 else { Recording = null; App.Store.Keys[id] = name; Command.Rekey(); App.Store.Touch(); Panels("settings"); return true; }
             }
             Recording = null;
-            Panels("settings"); Over.Tell(new { t = "note", text = note });
+            Note(note);
             return true;
         }
 

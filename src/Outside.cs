@@ -109,7 +109,7 @@ namespace Seek
 
         async Task ActUpdate(string act)
         {
-            Action<string, string, string> tell = (text, button, next) => { if (Over != null) Over.Tell(new { t = "update", text, button, next }); };
+            Action<string, string, string> tell = (text, button, next) => { if (settings != null) settings.Updated(text, button, next); };
             try
             {
                 if (act == "check")
@@ -120,7 +120,7 @@ namespace Seek
                 }
                 else if (act == "take" && found != null)
                 {
-                    if (!Updates.Installed || found.Setup == null) { Over.Shut(); OpenTab(found.Page, true); return; }
+                    if (!Updates.Installed || found.Setup == null) { OpenTab(found.Page, true); return; }
                     tell(L.T("Downloading. Seek closes and opens again by itself."), null, null);
                     await Updates.Take(found);
                 }

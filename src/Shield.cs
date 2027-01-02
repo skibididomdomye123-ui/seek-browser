@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -168,17 +169,34 @@ namespace Seek
                 {
                     if (App.Store.Prefs.block && (!File.Exists(In("lists.json")) || DateTime.UtcNow - File.GetLastWriteTimeUtc(In("lists.json")) > age))
                     {
-                        await Task.Run(Fetch);
-                        // Reading the lists takes a good deal of memory for a moment, and none of it is wanted again.
-                        System.Runtime.GCSettings.LargeObjectHeapCompactionMode = System.Runtime.GCLargeObjectHeapCompactionMode.CompactOnce;
-                        GC.Collect();
-                        await Refit();
-                        Ease.Stir();
+                        // Reading the lists takes a good deal of memory, and Windows never got all of it back from a
+                        // Seek that went on running. So another one does it, and is gone with everything it took.
+                        var took = App.Quitting ? null : helper = Process.Start(new ProcessStartInfo(System.Windows.Forms.Application.ExecutablePath, "--lists " + Process.GetCurrentProcess().Id) { UseShellExecute = false });
+                        if (took == null) return;
+                        var code = await Task.Run(() => { took.WaitForExit(); return took.ExitCode; });
+                        helper = null; took.Dispose();
+                        if (code == 0 && !App.Quitting) { await Refit(); Ease.Stir(); }
                     }
                 }
                 catch (Exception x) { App.Log(x); }
                 await Task.Delay(TimeSpan.FromMinutes(30));
             }
+        }
+
+        static volatile Process helper;
+        public static void Stop() { var h = helper; try { if (h != null) h.Kill(); } catch (Exception) { } }
+
+        /// That other Seek's whole life. It doesn't outlast the one that asked.
+        public static bool Fetched(string asker)
+        {
+            try
+            {
+                var p = Process.GetProcessById(int.Parse(asker)); var hold = p.Handle;
+                Task.Run(() => { p.WaitForExit(); Environment.Exit(1); });
+                Task.Run(Fetch).Wait();
+                return true;
+            }
+            catch (Exception x) { App.Log(x is AggregateException ? x.InnerException : x); return false; }
         }
 
         static async Task Fetch()

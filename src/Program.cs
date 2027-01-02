@@ -17,9 +17,9 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("Seek")]
 [assembly: AssemblyProduct("Seek")]
 [assembly: AssemblyDescription("A small, quiet web browser for Windows")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyFileVersion("1.0.3.0")]
-[assembly: AssemblyInformationalVersion("1.03")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyFileVersion("1.0.4.0")]
+[assembly: AssemblyInformationalVersion("1.04")]
 
 namespace Seek
 {
@@ -34,7 +34,8 @@ namespace Seek
         public static string DataDir;
         public static bool Quitting, Ending;
         static readonly DateTime born = DateTime.UtcNow;
-        static Mutex mutex;
+        static Mutex mutex; static EventWaitHandle leaving;
+        static readonly List<System.Diagnostics.Process> engine = new List<System.Diagnostics.Process>();
         static SynchronizationContext ui;
 
         [STAThread]
@@ -52,6 +53,7 @@ namespace Seek
                 ?? (File.Exists(Path.Combine(early, "prefs.json")) && Directory.Exists(Path.Combine(early, "Engine")) ? early : Path.Combine(local, "Seek Browser"));
             DataDir = Path.GetFullPath(DataDir);
             Directory.CreateDirectory(DataDir);
+            if (args.Length == 2 && args[0] == "--lists") { Environment.ExitCode = Shield.Fetched(args[1]) ? 0 : 1; return; }
 
             string id;
             using (var sha = SHA256.Create())
@@ -59,7 +61,14 @@ namespace Seek
             bool first;
             mutex = new Mutex(true, id, out first);
             // One Seek per data folder: a second start hands its address to the first.
-            if (!first) { HandOver(id, args); return; }
+            leaving = new EventWaitHandle(false, EventResetMode.ManualReset, id + "-leaving");
+            if (!first)
+            {
+                // Unless that one is on its way out: then this waits until it is gone, and begins anew.
+                if (!leaving.WaitOne(0)) { HandOver(id, args); return; }
+                try { if (!mutex.WaitOne(15000)) return; } catch (AbandonedMutexException) { }
+            }
+            leaving.Reset();
 
             if (args.Contains("--quit")) return; // nothing is open
 
@@ -70,10 +79,28 @@ namespace Seek
             Application.Idle += Started;
             pipe = id; arguments = args;
             Application.Run();
-            GC.KeepAlive(mutex);
+            Gone();
+            mutex.ReleaseMutex();
         }
 
         static string pipe; static string[] arguments;
+
+        /// The last window is closing. From here on a new start is a new Seek, not a word to this one.
+        public static void Leave()
+        {
+            if (Quitting) return;
+            Quitting = true; leaving.Set(); Shield.Stop();
+            try { foreach (var i in Env.GetProcessInfos()) try { var p = System.Diagnostics.Process.GetProcessById(i.ProcessId); var hold = p.Handle; engine.Add(p); } catch (Exception) { } }
+            catch (Exception) { } // it never started, or is gone already
+        }
+
+        /// Seek isn't closed until its engine is: that puts away what it has to, and whatever is still there after that is stopped.
+        static void Gone()
+        {
+            var until = DateTime.UtcNow.AddSeconds(5);
+            foreach (var p in engine)
+                try { if (!p.WaitForExit(Math.Max(0, (int)(until - DateTime.UtcNow).TotalMilliseconds))) p.Kill(); } catch (Exception) { }
+        }
 
         static async void Started(object sender, EventArgs e)
         {
@@ -98,10 +125,13 @@ namespace Seek
                     if (a.Category == UserPreferenceCategory.General) ui.Post(_ => Everyone(w => w.LookChanged()), null);
                 };
                 var old = Store.Session.windows.Where(w => w.tabs.Count > 0).ToList();
-                if (old.Count == 0) old.Add(null);
-                foreach (var w in old) new Window(w).Show();
+                if (old.Count == 0) old.Add(Store.Session.windows.LastOrDefault()); // no tabs, but where the window was
+                var closed = Store.Session.closed ?? new List<SavedTab>();
+                // After the engine stopped by itself the tabs come back whatever was chosen.
+                if (Store.Prefs.start != "tabs" && !arguments.Contains(Again)) { var first = Anew(old, closed); first.Show(); }
+                else foreach (var w in old) { var window = new Window(w); window.Shut(closed); closed = new List<SavedTab>(); window.Show(); }
                 await Engine;
-                foreach (var a in arguments) Open(a);
+                foreach (var a in arguments) if (a != Again) Open(a);
                 Listen();
                 Ease.Begin(); Meter.Begin();
             }
@@ -117,6 +147,19 @@ namespace Seek
                 MessageBox.Show(L.T("Seek couldn't start.") + "\n\n" + x.Message, Name);
                 Application.Exit();
             }
+        }
+
+        const string Again = "--again";
+
+        /// One window where the last one was, with an empty tab. Pinned tabs are kept, asleep; the others are under Recently Closed.
+        static Window Anew(List<SavedWindow> old, List<SavedTab> closed)
+        {
+            var was = old[0]; if (was == null) { var w = new Window(null); w.Shut(closed); return w; }
+            var tabs = old.SelectMany(w => w.tabs).ToList();
+            foreach (var t in tabs) t.active = false;
+            var window = new Window(new SavedWindow { space = was.space, x = was.x, y = was.y, w = was.w, h = was.h, max = was.max, tabs = tabs.Where(t => t.pinned).ToList() });
+            window.Shut(closed.Concat(tabs.Where(t => !t.pinned)));
+            return window;
         }
 
         /// Chosen in Settings, and wanted before the rest of them is read: the engine takes it only as it starts.
@@ -180,7 +223,7 @@ namespace Seek
         {
             Windows.Remove(w);
             if (Windows.Count > 0) { Store.Touch(); return; }
-            Quitting = true;
+            Leave();
             Application.Exit();
         }
 
@@ -196,7 +239,7 @@ namespace Seek
             else
             {
                 mutex.ReleaseMutex(); mutex.Dispose();
-                System.Diagnostics.Process.Start(Application.ExecutablePath);
+                System.Diagnostics.Process.Start(Application.ExecutablePath, Again);
             }
             Environment.Exit(1);
         }
