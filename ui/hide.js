@@ -34,8 +34,9 @@ const stop=e=>{if(e.composedPath().includes(box))return;e.preventDefault();e.sto
 /* The last thing hidden that would be seen on this page if it came back, whenever it was hidden. */
 const last=()=>{for(let i=list.length-1;i>=0;i--){const els=find(list[i].s).filter(e=>e.parentElement&&(e.parentElement===document.body||e.parentElement.getClientRects().length));if(els.length)return{i,els}}return null};
 const tell=()=>{show(undo,!!last());all.textContent=W.all.replace('{0}',list.length);show(all,list.length>0);like.textContent=kin?W.like.replace('{0}',kin.n):'';show(like,!!kin)};
-const put=(s,t,label)=>{const was=t.style.getPropertyValue('display'),pr=t.style.getPropertyPriority('display');t.style.setProperty('display','none','important');list.push({s,t,was,pr,label});post({seek:'hide',selector:s,label})};
-const bare=g=>{if(g.t)g.was?g.t.style.setProperty('display',g.was,g.pr):g.t.style.removeProperty('display')};
+const put=(s,t,label)=>{const was=t.style.getPropertyValue('display'),pr=t.style.getPropertyPriority('display');t.style.setProperty('display','none','important');const g={s,t,was,pr,label};g.back=()=>{bare(g);gone.delete(g)};gone.add(g);list.push(g);post({seek:'hide',selector:s,label})};
+const gone=window.__seekGone||Object.defineProperty(window,'__seekGone',{value:new Set}).__seekGone;
+const bare=g=>{gone.delete(g);if(g.t)g.was?g.t.style.setProperty('display',g.was,g.pr):g.t.style.removeProperty('display')};
 const click=e=>{if(e.composedPath().includes(box))return;stop(e);move(e);if(!over)return;const t=over,a=aim(t),label=(t.innerText||t.getAttribute('aria-label')||t.title||t.localName).trim().replace(/\s+/g,' ').slice(0,70)||t.localName;
   show(o);over=null;put(a.s,t,label);kin=a.every&&a.every!==a.s&&a.n>2?{s:a.every,n:a.n,t,label}:null;text.textContent=W.gone;tell()};
 like.onclick=()=>{const k=kin,g=list.pop();if(!k||!g)return;kin=null;bare(g);post({seek:'show',selector:g.s});put(k.s,k.t,k.label);tell()};

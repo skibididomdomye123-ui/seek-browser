@@ -33,6 +33,11 @@ namespace Seek
         {
             return "((h,c)=>{if(location.hostname.replace(/^www\\./,'')!==h)return;const s=new CSSStyleSheet();s.replaceSync(c);const put=()=>{try{if(!document.adoptedStyleSheets.includes(s))document.adoptedStyleSheets=[...document.adoptedStyleSheets,s]}catch(e){}};put();document.addEventListener('DOMContentLoaded',put);addEventListener('load',put)})(" + Store.Write(host) + "," + Store.Write(css) + ")";
         }
+        /// Picking hides a thing at once, on the thing itself. What is no longer in the list is let go of there too.
+        public static string Bare(string host)
+        {
+            List<Veil> had; return "\n;(k=>{const g=window.__seekGone;if(g)for(const x of[...g])if(!k.includes(x.s))x.back()})(" + Store.Write(App.Store.Hidden.TryGetValue(host, out had) ? had.Select(v => v.selector).ToList() : new List<string>()) + ")";
+        }
         public static string Wear()
         {
             var s = App.Store; var sites = new Dictionary<string, string>();
@@ -96,6 +101,57 @@ namespace Seek
             if (!from.TryGetValue(id, out page)) return;
             from.Remove(id);
             if (!from.ContainsValue(page) && kept.Remove(page)) attic.BeginInvoke((Action)(() => { try { page.Close(); } catch (Exception) { } }));
+        }
+
+        /// The engine tells nobody of a page it saves and would show a list of its own, so Seek asks where to,
+        /// and keeps the file among its downloads like any other.
+        public static async void SaveAs(Tab tab, CoreWebView2SaveAsUIShowingEventArgs e)
+        {
+            var window = tab.Window; var wait = e.GetDeferral(); e.SuppressDefaultDialog = true;
+            try
+            {
+                var page = e.ContentMimeType.Contains("html"); var to = e.SaveAsFilePath;
+                var told = Environment.GetEnvironmentVariable("SEEK_SAVE_TO"); // for tests: a folder, and nothing is asked
+                if (told != null) { CoreWebView2SaveAsKind kind; if (!Enum.TryParse(Environment.GetEnvironmentVariable("SEEK_SAVE_KIND"), out kind)) kind = CoreWebView2SaveAsKind.SingleFile; e.Kind = kind; e.SaveAsFilePath = Path.Combine(told, Path.GetFileNameWithoutExtension(to) + (kind == CoreWebView2SaveAsKind.SingleFile ? ".mhtml" : ".html")); e.AllowReplace = true; Written(tab, e.SaveAsFilePath); return; }
+                await Task.Yield(); // a window of its own can't come up inside the engine's call
+                using (var d = new System.Windows.Forms.SaveFileDialog { Title = L.T("Save Page As"), FileName = Path.GetFileName(to), InitialDirectory = Path.GetDirectoryName(to), AddExtension = true })
+                {
+                    if (page) d.Filter = L.T("Web page with its pictures") + "|*.html;*.htm|" + L.T("Web page in one file") + "|*.mhtml|" + L.T("Only the page's own text") + "|*.html;*.htm";
+                    else { var x = Path.GetExtension(to); d.Filter = (x == "" ? "" : "*" + x + "|*" + x + "|") + L.T("All files") + "|*.*"; }
+                    if (d.ShowDialog(window) != System.Windows.Forms.DialogResult.OK) { e.Cancel = true; return; }
+                    e.SaveAsFilePath = d.FileName; e.AllowReplace = true;
+                    e.Kind = !page ? CoreWebView2SaveAsKind.Default : d.FilterIndex == 1 ? CoreWebView2SaveAsKind.Complete : d.FilterIndex == 2 ? CoreWebView2SaveAsKind.SingleFile : CoreWebView2SaveAsKind.HtmlOnly;
+                    Written(tab, d.FileName);
+                }
+            }
+            catch (Exception x) { App.Log(x); e.Cancel = true; }
+            finally { wait.Complete(); }
+        }
+
+        /// Followed on the disk, for nothing else says when it is done: there, new, let go of, and no longer growing.
+        static async void Written(Tab tab, string path)
+        {
+            var window = tab.Window; var since = DateTime.UtcNow.AddSeconds(-1);
+            var l = new Loot { id = Store.NewId(), name = Path.GetFileName(path), path = path, url = tab.Url, state = "going", priv = tab.Private, at = Store.Now };
+            App.Store.Loot.Insert(0, l); tab.Fetching++; App.Everyone(w => w.DownloadMoved());
+            long last = -1;
+            for (var i = 0; i < 400 && l.state == "going"; i++)
+            {
+                await Task.Delay(300);
+                try
+                {
+                    var f = new FileInfo(path); if (!f.Exists || f.LastWriteTimeUtc < since) continue;
+                    using (f.Open(FileMode.Open, FileAccess.Read, FileShare.Read)) { }
+                    if (f.Length > 0 && f.Length == last) l.state = "done";
+                    l.got = last = f.Length;
+                }
+                catch (IOException) { }
+                catch (Exception x) { App.Log(x); break; }
+            }
+            if (l.state == "going") l.state = "stopped";
+            tab.Fetching--;
+            if (!window.IsDisposed) window.Toast(l.state == "done" ? L.F("{0} is saved", l.name) : L.T("That page couldn't be saved"));
+            App.Everyone(w => w.DownloadMoved()); App.Store.Touch();
         }
 
         public static void Start(Tab tab, CoreWebView2Controller page, CoreWebView2DownloadStartingEventArgs e)

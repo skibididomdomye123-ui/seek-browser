@@ -305,7 +305,7 @@ namespace Seek
             {
                 foreach (var t in w.Tabs.Where(t => t.SpaceId == s.id)) t.SpaceId = App.Store.Spaces[0].id;
                 if (w.SpaceId == s.id) w.GoSpace(App.Store.Spaces[0]);
-                w.Arrange(); w.Push(); w.Redraw();
+                w.Arrange(); w.Push(); w.Redraw(); w.Panels("settings");
             });
             App.Store.Touch();
         }
@@ -655,7 +655,7 @@ namespace Seek
     {
         readonly Window owner;
         readonly Host host = new Host();
-        public string View;
+        public string View, What; // the kind of card, and which list it is
         public bool Fresh { get { return Store.Now - shownAt < 500; } }
         Rectangle wanted; // in the window's own units: x, y, width, height; x below zero is "centred on the page"
         int turn;
@@ -729,7 +729,8 @@ namespace Seek
         /// Draws the view first, hears how tall it came out, and only then appears.
         public async void Open(string view, object data, int width, int x = -1, int y = -1, IEnumerable<string> hosts = null)
         {
-            View = view; var mine = ++turn;
+            View = view; What = data == null || data.GetType().GetProperty("what") == null ? null : data.GetType().GetProperty("what").GetValue(data) as string; var mine = ++turn;
+            if (What == "memory") owner.Watch();
             if (!ready.Task.IsCompleted) { Fetch(); await ready.Task; if (mine != turn || View == null) return; }
             Idle(false);
             wanted = new Rectangle(x, y, width, wanted.Height);
@@ -779,7 +780,7 @@ namespace Seek
 
         public void Shut()
         {
-            View = null; Answer = null;
+            View = What = null; Answer = null;
             if (Visible) { Hide(); ShutAt = Store.Now; }
             Idle(true);
             Tell(new { t = "gone" });

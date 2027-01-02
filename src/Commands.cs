@@ -305,7 +305,7 @@ namespace Seek
                 var color = Regex.IsMatch(m["color"] as string ?? "", "^#[0-9a-fA-F]{6}$") ? (string)m["color"] : "";
                 if (s == null) { s = new Space { id = Store.NewId(), name = name, color = color }; App.Store.Spaces.Add(s); GoSpace(s); }
                 else { s.name = name; s.color = color; }
-                App.Store.Touch(); App.Everyone(w => { w.Redraw(); w.Push(); });
+                App.Store.Touch(); App.Everyone(w => { w.Redraw(); w.Push(); w.Panels("settings"); });
             });
         }
 
@@ -337,7 +337,7 @@ namespace Seek
         /// That site has a new icon: it is handed over again where it is next shown.
         public void Remark(string host) { drawn.Remove(host); if (Over != null) Over.Remark(host); Push(); }
         public void Toast(string text) { if (string.IsNullOrEmpty(text)) return; if (App.Store.Prefs.fold || full != null || !App.Store.Prefs.sidebar) { Say(L.T(text), null, null); return; } toast = L.T(text); toastAt = Store.Now; Push(); }
-        public void DownloadMoved() { Push(); if (Over != null && Over.View == "downloads") Panels("downloads"); }
+        public void DownloadMoved() { Push(); if (Over != null && Over.What == "downloads") Panels("downloads"); }
 
         double pushedAt;
         /// Memory and processor, for the corner of the column.

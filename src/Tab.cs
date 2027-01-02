@@ -151,6 +151,8 @@ namespace Seek
             core.NewWindowRequested += (s, e) => { if (mine()) NewWindow(s, e); else e.Handled = true; };
             core.WindowCloseRequested += (s, e) => { if (mine()) Window.BeginInvoke((Action)(() => Window.Close(this, true))); };
             core.ContainsFullScreenElementChanged += (s, e) => { if (mine()) Window.FullScreen(this, core.ContainsFullScreenElement); };
+            core.SaveAsUIShowing += (s, e) => { if (mine()) Downloads.SaveAs(this, e); else e.Cancel = true; };
+            core.IsDefaultDownloadDialogOpenChanged += (s, e) => { if (core.IsDefaultDownloadDialogOpen) core.CloseDefaultDownloadDialog(); }; // Seek has its own
             core.DownloadStarting += (s, e) => { if (mine()) Downloads.Start(this, page, e); else e.Cancel = true; };
             core.ProcessFailed += (s, e) =>
             {
@@ -236,7 +238,7 @@ namespace Seek
         public static async Task Redress()
         {
             foreach (var t in App.Windows.SelectMany(w => w.Tabs).Where(t => t.Core != null).ToList())
-                try { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); if (t.Core != null) { t.Dress(t.Url); await t.Core.ExecuteScriptAsync(Scripts.Wear()); } }
+                try { if (t.Core.IsSuspended) t.Core.Resume(); await t.Wardrobe(); if (t.Core != null) { t.Dress(t.Url); await t.Core.ExecuteScriptAsync(Scripts.Wear() + Scripts.Bare(t.SiteHost)); } }
                 catch (Exception x) { App.Log(x); }
         }
 

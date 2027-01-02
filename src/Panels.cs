@@ -66,7 +66,7 @@ namespace Seek
         public const string Strong = "ddkjiahejlhfcafbddmgiahcphecmpfh"; // uBlock Origin Lite, in the Chrome Web Store
 
         /// What each tab takes, as Task Manager counts it. Tabs of one site can share a process, and then its size.
-        async Task ShowMemory()
+        async Task ShowMemory(bool again = false)
         {
             var parts = new Dictionary<string, double[]>();
             Action<string, int, long> part = (k, pid, n) => { double[] a; if (!parts.TryGetValue(k, out a)) parts[k] = a = new double[2]; double b; a[0] += n; if (Meter.Busy.TryGetValue(pid, out b)) a[1] += b; };
@@ -90,12 +90,24 @@ namespace Seek
             counted.Clear(); var all = rest + shared; shared = 0;
             Func<Tab, long> of = t => { long n; return t.Core != null && size.TryGetValue(t.Core.FrameId, out n) ? n : 0; };
             var tabs = Tabs.Where(t => !t.Blank).OrderByDescending(of).ToList();
-            Over.Open("list", new
+            if (again && Over.What != "memory") return;
+            var data = new
             {
                 what = "memory", title = L.F("Memory: {0}", Size(all)), empty = "No pages are open.", clear = tabs.Any(t => t.Page != null && !Panes.Contains(t)) ? "Put the others to sleep" : null,
                 parts = parts.OrderByDescending(x => x.Value[0]).Select(x => new { name = x.Key, mem = Size((long)x.Value[0]), cpu = App.Store.Prefs.meter ? Percent(x.Value[1]) : null }),
                 rows = tabs.Select(t => new { id = t.Id, title = t.Label, sub = t.Asleep ? L.T("Asleep") : Size(of(t)), host = t.SiteHost, can = t.Page != null && !t.Private && !Panes.Contains(t) })
-            }, 520, -1, -1, tabs.Select(t => t.SiteHost));
+            };
+            if (again) Over.Tell(new { t = "fresh", data, icons = Over.Icons(tabs.Select(t => t.SiteHost)) });
+            else Over.Open("list", data, 520, -1, -1, tabs.Select(t => t.SiteHost));
+        }
+        bool watching;
+        /// The figures move for as long as they are looked at.
+        public async void Watch()
+        {
+            if (watching) return; watching = true;
+            try { do { await Task.Delay(2000); if (Over.What == "memory") await ShowMemory(true); } while (Over.What == "memory" && !IsDisposed); }
+            catch (Exception x) { App.Log(x); }
+            watching = false;
         }
         readonly HashSet<string> counted = new HashSet<string>(); long shared;
 
